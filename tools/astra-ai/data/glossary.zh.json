@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "note": "Terms a Chinese ASR gets wrong in this material. Every entry names where it came from; nothing here is guessed from the audio alone.",
+  "terms": [
+    {
+      "term": "东东电竞",
+      "aliases": ["东东丁丁", "东东顶顶", "东东电竟", "东东店竞"],
+      "kind": "brand",
+      "source": "user brief (东东电竞/陪玩/开庭/八卦 channel)"
+    },
+    {
+      "term": "乐不思蜀",
+      "aliases": ["乐不私属", "乐不思属", "乐不丝蜀", "乐不私蜀"],
+      "kind": "idiom",
+      "source": "standard Chinese idiom"
+    },
+    {
+      "term": "非法拘禁",
+      "aliases": ["非法拘金", "非法拘谨", "非法居禁"],
+      "kind": "legal",
+      "source": "PRC criminal law term"
+    },
+    {
+      "term": "抖音号",
+      "aliases": ["抖英号", "豆音号", "抖音好"],
+      "kind": "platform",
+      "source": "platform name"
+    },
+    {
+      "term": "开庭",
+      "aliases": ["开厅", "开廷"],
+      "kind": "legal",
+      "source": "court term, used as the channel's running joke"
+    },
+    {
+      "term": "陪玩",
+      "aliases": ["培玩", "陪丸"],
+      "kind": "industry",
+      "source": "industry term"
+    },
+    {
+      "term": "收编",
+      "aliases": ["收便", "收编入"],
+      "kind": "word",
+      "source": "standard Chinese"
+    },
+    {
+      "term": "不播了",
+      "aliases": ["不搏了"],
+      "kind": "homophone",
+      "source": "context: 主播说自己今天不直播（id7，独立评审指出）"
+    }
+  ]
+}

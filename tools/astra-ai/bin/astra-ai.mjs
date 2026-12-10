@@ -9,6 +9,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { analyzeMedia, planRoughCut } from '../lib/pipeline.mjs';
 import { applyPlan } from '../lib/apply.mjs';
+import { LlmClient } from '../lib/llm.mjs';
+import { runProduction } from '../lib/round5.mjs';
 
 const VERSION = '0.1.0';
 
@@ -23,6 +25,7 @@ Usage:
   astra-ai run --video <file> --location <dir> --name <project>
                [--target 50] [--cache <dir>] [--concat <exe>]
                [--captions] [--preview preview.png] [--export out.mp4]
+               [--ai auto|on|off] [--profile tight|standard|rich]
 
 Analysis / planning options:
   --asr-model <name>      faster-whisper model (default small)
@@ -36,6 +39,17 @@ Analysis / planning options:
   --max-clip <sec>        longest rough-cut beat (default 12)
   --target <sec>          wanted output length
 
+Content understanding (round 5):
+  --ai <auto|on|off>      auto: use the model when one is configured, else rules
+  --profile <name>        which plan to cut: tight | standard | rich (default standard)
+  --speakers <n>          tell the diarizer how many voices to expect
+  --diar-threshold <n>    clustering threshold (default 0.6; higher = fewer speakers)
+  --no-diarize            skip speaker diarization
+  --analyst-model <name>  model that decides what is worth keeping
+  --corrector-model <name> model that fixes ASR spelling
+  --evaluator-model <name> independent reviewer (must differ from the analyst)
+  --base-url / --api-key  override the endpoint for every role
+
 LLM ranking (optional; timestamps still come from the candidate table):
   --judge <off|on>        off by default when no endpoint is configured
   --judge-base-url <url>  OpenAI-compatible /v1 endpoint
@@ -43,6 +57,13 @@ LLM ranking (optional; timestamps still come from the candidate table):
   --judge-model <name>
   Environment: MAGPIE_BASE_URL / MAGPIE_API_KEY / MAGPIE_MODEL take precedence,
   then ASTRA_JUDGE_BASE_URL / ASTRA_JUDGE_API_KEY / ASTRA_JUDGE_MODEL.
+  Round-5 roles read ASTRA_ANALYST_MODEL / ASTRA_CORRECTOR_MODEL /
+  ASTRA_EVALUATOR_MODEL, then ASTRA_LLM_*, then MAGPIE_*. With nothing set,
+  a local MAGPIE gateway on 127.0.0.1:3425 is used when it answers.
+
+Speaker diarization:
+  ASTRA_DIARIZATION_DIR   folder with the pyannote segmentation model and the
+                          3D-Speaker embedding model (sherpa-onnx, CPU)
 
 Environment:
   ASTRACUT_CONCAT   path to astracut.exe (or concat.exe)
@@ -69,6 +90,10 @@ function parseArgs(argv) {
 const progress = (event) => {
   const percent = event.percent === undefined ? '' : `${String(Math.round(event.percent)).padStart(3)}%`;
   process.stderr.write(`[astra-ai] ${String(event.phase || '').padEnd(8)} ${percent.padEnd(4)} ${event.message || ''}\n`);
+};
+
+const onProgressNote = (message) => {
+  process.stderr.write(`[astra-ai] note     ${message}\n`);
 };
 
 function readJson(file) {
@@ -99,7 +124,20 @@ function settingsFrom(opts) {
       maxCandidates: Number(opts['max-candidates'] ?? 120),
       judgeCandidates: Number(opts['judge-candidates'] ?? 28),
       judge: judgeFrom(opts),
+      topicHint: String(opts['topic-hint'] || ''),
     },
+    exportCodec: String(opts.codec || 'h264'),
+    exportCrf: Number(opts.crf ?? 20),
+    exportPreset: String(opts.preset || 'medium'),
+  };
+}
+
+function llmFlagsFrom(opts) {
+  const shared = { baseUrl: opts['base-url'] || '', apiKey: opts['api-key'] || '' };
+  return {
+    analyst: { ...shared, model: opts['analyst-model'] || '' },
+    corrector: { ...shared, model: opts['corrector-model'] || '' },
+    evaluator: { ...shared, model: opts['evaluator-model'] || '' },
   };
 }
 
@@ -236,6 +274,58 @@ async function commandRun(opts) {
   const settings = settingsFrom(opts);
   const cacheDir = defaultCacheDir(mediaPath, opts);
 
+  const aiMode = String(opts.ai || 'auto').toLowerCase();
+  const existing = path.join(location, name);
+  const previewPath = opts.preview ? path.resolve(String(opts.preview)) : path.join(existing, 'astra-ai', 'preview.png');
+  const exportPath = opts.export ? path.resolve(String(opts.export)) : path.join(existing, 'astra-ai', 'export.mp4');
+
+  if (aiMode !== 'off') {
+    const analyst = await LlmClient.create({ role: 'analyst', flags: llmFlagsFrom(opts).analyst });
+    if (analyst.configured) {
+      onProgressNote(`模型端点 ${analyst.describe().baseUrl} · ${analyst.describe().model}（${analyst.describe().source}）`);
+      const analysisProbe = await analyzeMedia({ mediaPath, settings, cacheDir, onProgress: progress, force: Boolean(opts.force) });
+      const create = existsSync(existing)
+        ? null
+        : {
+            location,
+            name,
+            video: {
+              width: analysisProbe.probe.width || 1920,
+              height: analysisProbe.probe.height || 1080,
+              rateNum: Math.max(1, Math.round(analysisProbe.probe.fps || 30)),
+              rateDen: 1,
+            },
+          };
+      const result = await runProduction({
+        mediaPath,
+        projectPath: existing,
+        create,
+        concatExe: resolveConcat(opts),
+        targetSeconds: opts.target === undefined ? 60 : Number(opts.target),
+        settings,
+        cacheDir,
+        profile: String(opts.profile || 'standard'),
+        captions: opts.captions !== undefined ? Boolean(opts.captions) : true,
+        previewPath,
+        exportPath,
+        diarization: {
+          speakers: opts.speakers === undefined ? null : Number(opts.speakers),
+          threshold: opts['diar-threshold'] === undefined ? 0.6 : Number(opts['diar-threshold']),
+          enabled: opts['no-diarize'] === undefined,
+        },
+        llmFlags: llmFlagsFrom(opts),
+        force: Boolean(opts.force),
+        onProgress: progress,
+      });
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return;
+    }
+    if (aiMode === 'on') {
+      throw new Error('--ai on 但没有任何模型端点可用；设置 MAGPIE_BASE_URL / MAGPIE_API_KEY / MAGPIE_MODEL');
+    }
+    onProgressNote('没有可用的模型端点，回退规则方案（未调用任何模型）');
+  }
+
   const analysis = await analyzeMedia({ mediaPath, settings, cacheDir, onProgress: progress, force: Boolean(opts.force) });
   const plan = await planRoughCut({
     analysis,
@@ -247,7 +337,6 @@ async function commandRun(opts) {
   });
   plan.analysis = undefined;
 
-  const existing = path.join(location, name);
   const create = existsSync(existing)
     ? null
     : {
@@ -261,8 +350,6 @@ async function commandRun(opts) {
         },
       };
   const projectPath = existing;
-  const previewPath = opts.preview ? path.resolve(String(opts.preview)) : path.join(projectPath, 'astra-ai', 'preview.png');
-  const exportPath = opts.export ? path.resolve(String(opts.export)) : path.join(projectPath, 'astra-ai', 'export.mp4');
 
   const result = await applyPlan({
     plan,

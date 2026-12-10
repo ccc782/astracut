@@ -19,9 +19,15 @@ function clipIdOf(addResult, mediaId, start) {
   return hit?.id;
 }
 
-export function buildCaptions(analysis, plan, { max = 300 } = {}) {
+export function buildCaptions(analysis, plan, { max = 300, corrections = null } = {}) {
   const cues = [];
   const asr = analysis?.asr?.segments || [];
+  // Corrected spelling wins over the raw transcript, but only where the
+  // correction was accepted; otherwise the subtitle keeps what was heard.
+  const correctedByStart = new Map();
+  for (const c of corrections?.segments || []) {
+    correctedByStart.set(Math.round(Number(c.start) * 100), c.corrected || c.original);
+  }
   for (const seg of plan.segments) {
     const from = Number(seg.sourceStart);
     const to = Number(seg.sourceEnd);
@@ -30,7 +36,14 @@ export function buildCaptions(analysis, plan, { max = 300 } = {}) {
       const start = Math.max(Number(part.start), from);
       const end = Math.min(Number(part.end), to);
       if (end - start < 0.12) continue;
-      const text = String(part.text || '').trim();
+      let text = String(correctedByStart.get(Math.round(Number(part.start) * 100)) || part.text || '').trim();
+      // A trimmed segment cuts through an ASR line. Showing the whole line
+      // would put words on screen that the cut removed from the audio, so the
+      // subtitle is clipped to the words that survived the trim.
+      if ((start > Number(part.start) + 0.01 || end < Number(part.end) - 0.01) && Array.isArray(part.words) && part.words.length) {
+        const clipped = sliceByWords(part, start, end, text);
+        if (clipped) text = clipped;
+      }
       if (!text) continue;
       cues.push({
         start: round3(base + (start - from)),
@@ -61,6 +74,38 @@ export function buildCaptions(analysis, plan, { max = 300 } = {}) {
     .slice(0, max);
 }
 
+/**
+ * Slice a transcript line to the words inside [start, end].
+ *
+ * The corrected text may differ from the raw words by a homophone fix, so the
+ * character offsets are scaled when the lengths disagree. Word timestamps are
+ * the authority for what was actually spoken inside the window.
+ */
+function sliceByWords(part, start, end, text) {
+  const words = part.words || [];
+  let raw = '';
+  const spans = [];
+  for (const w of words) {
+    const t = String(w.word || '');
+    if (!t) continue;
+    spans.push({ s: raw.length, e: raw.length + t.length, ws: Number(w.start), we: Number(w.end) });
+    raw += t;
+  }
+  if (!spans.length) return null;
+  const first = spans.find((sp) => sp.we > start + 0.02);
+  let last = null;
+  for (const sp of spans) if (sp.ws < end - 0.02) last = sp;
+  if (!first || !last || last.e <= first.s) return null;
+  let s = first.s;
+  let e = last.e;
+  if (text.length !== raw.length) {
+    const ratio = text.length / raw.length;
+    s = Math.round(s * ratio);
+    e = Math.round(e * ratio);
+  }
+  return text.slice(s, e).trim() || null;
+}
+
 export async function applyPlan({
   plan,
   projectPath,
@@ -68,6 +113,7 @@ export async function applyPlan({
   concatExe,
   captions = false,
   analysis = null,
+  corrections = null,
   replace = false,
   previewPath = null,
   exportPath = null,
@@ -98,10 +144,23 @@ export async function applyPlan({
     const mediaDuration = Number(media.duration) || Number(plan.mediaDuration);
     const lanes = state.timeline?.tracks || [];
     if (!lanes.length) throw new Error('工程没有轨道');
-    const trackId = lanes[0].id;
+    // Pick the lane the cut lives on, not "whatever is first". After a run
+    // that added captions, the first lane can be a caption layer, and clips
+    // written there render as subtitles instead of picture.
+    const isCaptionLane = (lane) => Boolean(lane?.captions) || lane?.order === 'y';
+    const previousClips = state.timeline?.clips || [];
+    const usedLane = previousClips.find((c) => !isCaptionLane(lanes.find((l) => l.id === c.track)))?.track;
+    const trackId =
+      (usedLane && lanes.some((l) => l.id === usedLane) && usedLane) ||
+      lanes.find((l) => l.order === 'v')?.id ||
+      lanes.find((l) => !isCaptionLane(l))?.id ||
+      lanes[0].id;
 
     if (replace) {
-      const existing = (state.timeline?.clips || []).filter((c) => c.track === trackId);
+      // Clear every lane, not just the one being written: a previous run may
+      // have left its cut on another lane, and a stale lane would be exported
+      // on top of the new one.
+      const existing = state.timeline?.clips || [];
       if (existing.length) {
         await mcp.callTool('clips_remove', { path: pathToUse, clipIds: existing.map((c) => c.id), ripple: false });
         state = await mcp.callTool('timeline_read', { path: pathToUse });
@@ -136,7 +195,7 @@ export async function applyPlan({
 
     let captionCount = 0;
     if (captions) {
-      const cues = buildCaptions(analysis || plan.analysis || {}, plan);
+    const cues = buildCaptions(analysis || plan.analysis || {}, plan, { corrections });
       if (cues.length) {
         await mcp.callTool('captions_add', { path: pathToUse, captions: cues, offsetY: 0.35 });
         captionCount = cues.length;
