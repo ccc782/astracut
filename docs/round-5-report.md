@@ -22,7 +22,7 @@
 | # | 内容 | 状态 |
 |---|---|---|
 | 1 | `lib/llm.mjs`：OpenAI 兼容 Provider，三角色（analyst / corrector / evaluator），MAGPIE 自动探测，逐次调用落盘 | 完成并验证 |
-| 2 | `lib/diarize.mjs` + `python/diarize.py`：sherpa-onnx 说话人分离，2 个声纹簇 / 44 段对齐 / 6 段重叠 | 完成并验证 |
+| 2 | `lib/diarize.mjs` + `python/diarize.py`：sherpa-onnx 说话人分离，2 个声纹簇 / 44 个 turn / 6 句重叠发言 | 完成并验证 |
 | 3 | `lib/correct.mjs` + `data/glossary.zh.json`：词表 + 模型纠错，10 句修正 / 1 条低置信建议 | 完成并验证 |
 | 4 | `lib/understand.mjs`：候选表 → 分批 LLM 判断 → 结构化 verdict + 确定性兜底守卫 | 完成并验证 |
 | 5 | `lib/plans.mjs`：tight / standard / rich 三方案，目标时长只作参考 | 完成并验证 |
@@ -211,6 +211,7 @@ clips_move ×4 → captions_add(11 条) → project_save → preview_frame → e
 | 工程创建 | 成功 `_audit\projects\astra-ai-piaorou-r5b` |
 | 时间线 | 5 个视频片段（t44）+ 11 条字幕（t61），共 16 个 item |
 | 时间线时长 | 37.6s |
+| 说话人 | 44 个 turn（S1 37 / S2 7）；62 句 ASR 对齐为 S1 59 / S2 3，6 句两人重叠 |
 | 导出 | `state: done`，1880 帧 |
 | 成片时长 vs 方案 | 37.6 vs 37.6，差 0s |
 | 黑帧 | 0 |
@@ -222,7 +223,7 @@ clips_move ×4 → captions_add(11 条) → project_save → preview_frame → e
 | 阶段 | 耗时 |
 |---|---|
 | ASR（faster-whisper，62 段 / 835 词 / zh 0.999） | 50.4s（本轮命中缓存） |
-| 说话人分离（sherpa-onnx） | 27.03s（本轮命中缓存） |
+| 说话人分离（sherpa-onnx，CPU） | 26.94s（本轮命中缓存） |
 | 纠错（62 句） | 28.9s（本轮命中缓存） |
 | 内容理解（24 候选） | 25–36s |
 | 标题 | 4s |
@@ -244,7 +245,7 @@ clips_move ×4 → captions_add(11 条) → project_save → preview_frame → e
 | CUDA | 不可用：`ctranslate2.get_cuda_device_count() == 0`，机器无 NVIDIA/CUDA 运行时 |
 | onnxruntime | `DmlExecutionProvider` 可用（DirectML），`CPUExecutionProvider` 可用 |
 | ASR 实际设备 | **CPU int8**（CTranslate2 无 CUDA 设备，回退原因已记录） |
-| 说话人分离实际设备 | **CPU**（当前 `diarize.py` 未接 DirectML；sherpa-onnx 的 Python 绑定走 CPU） |
+| 说话人分离实际设备 | **CPU**（`diarization.json` 记录 `device: "cpu"`；当前 `diarize.py` 未接 DirectML） |
 | 导出编码 | 走 Concat 导出管线；本轮**未重新测量**硬件编码器占用（round 4 有 GPU 导出记录，本轮不冒充新证据） |
 | 峰值内存 | **未采集**（未插桩） |
 
@@ -378,7 +379,7 @@ clips_move ×4 → captions_add(11 条) → project_save → preview_frame → e
 ### 已实际完成并验证
 
 - 真实 LLM 内容判断（analyst），24 候选逐段结构化输出，无 Mock。
-- 真实说话人分离（2 簇 / 44 段 / 6 段重叠）。
+- 真实说话人分离：2 个声纹簇、44 个 turn（S1 37 / S2 7）；62 句 ASR 对齐为 S1 59 / S2 3，其中 6 句检测到两人重叠发言。
 - 词表 + 模型纠错（10 句），字幕使用纠错后文本。
 - 三套方案，目标时长只作参考，未凑时长。
 - 边缘客套话修剪 + 词级尾音修剪，字幕同步裁剪。
