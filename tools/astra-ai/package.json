@@ -1,0 +1,16 @@
+{
+  "name": "@astracut/astra-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AstraCut AI rough-cut sidecar: real analysis, real plans, real Concat timeline edits over MCP.",
+  "bin": {
+    "astra-ai": "bin/astra-ai.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

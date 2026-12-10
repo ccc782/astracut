@@ -1,0 +1,25 @@
+AstraCut
+Copyright (C) 2026 AstraCut contributors
+
+This program is a modified version of Concat:
+  https://github.com/jub0t/Concat
+  Copyright (C) 2026 Jareer Abdullah and Concat contributors
+  Licensed under the GNU Affero General Public License v3.0 or later.
+
+AstraCut is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version.
+
+AstraCut is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+The complete corresponding source of this build is the repository at
+https://github.com/ccc782/astracut, including this `NOTICE`, `LICENSE`,
+`LICENSING.md` and `THIRD_PARTY_NOTICES.md`.
+
+Modifications relative to upstream Concat are listed in `UPSTREAM.md`.
+Upstream's copyright notices and the `Concat` name are retained for
+attribution; the `AstraCut` name and artwork identify this fork.

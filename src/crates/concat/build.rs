@@ -107,19 +107,23 @@ fn main() {
     // the Start menu and a pinned taskbar button read the file's resources,
     // and without one they show Windows' generic program icon. Needs the
     // Windows SDK's rc.exe, which an MSVC toolchain has.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        let icon = "../../../assets/icons/concat.ico";
+    // A cross-build without the Windows SDK's rc.exe (cargo-xwin, for one)
+    // can skip the file icon; the window icon is still the AstraCut artwork.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var_os("ASTRACUT_SKIP_ICON").is_none()
+    {
+        let icon = "../../../assets/icons/astracut.ico";
         println!("cargo:rerun-if-changed={icon}");
         // The file's name and description as Windows shows them in its
         // properties, and as code signing checks them: "Concat" in every
         // build, where the default would be the crate's lower-case name.
         winresource::WindowsResource::new()
             .set_icon(icon)
-            .set("ProductName", "Concat")
-            .set("FileDescription", "Concat")
+            .set("ProductName", "AstraCut")
+            .set("FileDescription", "AstraCut")
             .set(
                 "LegalCopyright",
-                "Copyright 2026 Jareer Abdullah, AGPL-3.0-or-later",
+                "Copyright 2026 Jareer Abdullah and Concat contributors; AstraCut modifications 2026 AstraCut contributors, AGPL-3.0-or-later",
             )
             .compile()
             .expect("could not embed the Windows icon");
