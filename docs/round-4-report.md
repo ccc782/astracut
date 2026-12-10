@@ -258,9 +258,10 @@ Caused by: HTTP GET request for https://aka.ms/vs/17/release/channel failed: io:
 
 - 仓库：<https://github.com/ccc782/astracut>（public，fork of jub0t/Concat）
 - 分支：`main`
-- 本轮提交：`__COMMIT__`
-- 推送：见 §7 末尾核对结果
-- 工作区：见提交后 `git status`
+- 本轮提交：`6abd7f89` — `feat: AstraCut on the Concat base - branding, AI rough-cut sidecar, round 4 docs`
+- 上游基线：`91daf339`（`v0.2.14-6-g91daf339`）
+- 推送：**成功**（`91daf339..6abd7f89  main -> main`）
+- 工作区：提交后 `git status --porcelain` 为空
 
 ---
 
