@@ -48,6 +48,16 @@ def _load_job(args) -> dict:
     return job
 
 
+def _cuda_device_count() -> int:
+    """How many CUDA devices ctranslate2 can actually see (0 = CPU only)."""
+    try:
+        import ctranslate2
+
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:
+        return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", help="path to a JSON job file")
@@ -129,6 +139,11 @@ def main() -> int:
         result = {
             "engine": "faster-whisper",
             "model": job.get("model", "small"),
+            # Record the device that actually ran, plus whether CUDA exists at
+            # all, so a CPU fallback carries its reason instead of a claim.
+            "device": job.get("device", args.device),
+            "computeType": job.get("computeType", args.compute_type),
+            "cudaDevices": _cuda_device_count(),
             "language": getattr(info, "language", None),
             "languageProbability": round(
                 float(getattr(info, "language_probability", 0.0) or 0.0), 4

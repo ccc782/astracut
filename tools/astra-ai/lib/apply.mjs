@@ -5,9 +5,22 @@
 // an engine tool: project.create/open, media.import, clip.add, clip.trim,
 // clips.move, captions.add, project.save, preview.frame, export.start/wait.
 // The result is a normal Concat project the human can keep editing.
+//
+// Round 6 changes, all of them about keeping the project the same:
+//  - the lane is chosen from the document's own lane metadata (`project_get`
+//    gives a lane's order and whether it is a caption lane), so a plan never
+//    lands on the caption lane of a previous run;
+//  - a run only removes the clips and lanes it recorded in the manifest, so
+//    re-running over the same project updates it instead of stacking a copy;
+//  - the AI caption lane is removed and rebuilt, so a project keeps exactly
+//    one AI caption lane;
+//  - every id the run produced is written back to the manifest.
 
 import path from 'node:path';
 import { McpClient } from './mcp.mjs';
+import { buildCues } from './captions.mjs';
+import { classifyLanes, clearStaleLock, planCleanup, removeLanes, snapshotProject } from './tracks.mjs';
+import { loadManifest, recordApplied } from './manifest.mjs';
 
 const round3 = (n) => Math.round(Number(n) * 1000) / 1000;
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
@@ -19,91 +32,23 @@ function clipIdOf(addResult, mediaId, start) {
   return hit?.id;
 }
 
-export function buildCaptions(analysis, plan, { max = 300, corrections = null } = {}) {
-  const cues = [];
-  const asr = analysis?.asr?.segments || [];
-  // Corrected spelling wins over the raw transcript, but only where the
-  // correction was accepted; otherwise the subtitle keeps what was heard.
-  const correctedByStart = new Map();
-  for (const c of corrections?.segments || []) {
-    correctedByStart.set(Math.round(Number(c.start) * 100), c.corrected || c.original);
-  }
-  for (const seg of plan.segments) {
-    const from = Number(seg.sourceStart);
-    const to = Number(seg.sourceEnd);
-    const base = Number(seg.timelineStart);
-    for (const part of asr) {
-      const start = Math.max(Number(part.start), from);
-      const end = Math.min(Number(part.end), to);
-      if (end - start < 0.12) continue;
-      let text = String(correctedByStart.get(Math.round(Number(part.start) * 100)) || part.text || '').trim();
-      // A trimmed segment cuts through an ASR line. Showing the whole line
-      // would put words on screen that the cut removed from the audio, so the
-      // subtitle is clipped to the words that survived the trim.
-      if ((start > Number(part.start) + 0.01 || end < Number(part.end) - 0.01) && Array.isArray(part.words) && part.words.length) {
-        const clipped = sliceByWords(part, start, end, text);
-        if (clipped) text = clipped;
-      }
-      if (!text) continue;
-      cues.push({
-        start: round3(base + (start - from)),
-        end: round3(base + (end - from)),
-        text,
-      });
-    }
-  }
-  cues.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < cues.length; i += 1) {
-    if (cues[i].start < cues[i - 1].end) cues[i - 1].end = round3(Math.max(cues[i - 1].start + 0.05, cues[i].start - 0.01));
-  }
-  // Whisper occasionally repeats a line across two segments. Two identical
-  // captions stacked on the same frame look like a rendering bug, so merge
-  // neighbours that say the same thing; then drop pure number lists.
-  const merged = [];
-  for (const cue of cues) {
-    const prev = merged[merged.length - 1];
-    if (prev && cue.text === prev.text && cue.start <= prev.end + 0.25) {
-      prev.end = Math.max(prev.end, cue.end);
-      continue;
-    }
-    merged.push({ ...cue });
-  }
-  return merged
-    .filter((cue) => cue.end > cue.start + 0.05)
-    .filter((cue) => !/^[\d\s.,，、:：;；%+\-]+$/.test(cue.text))
-    .slice(0, max);
-}
-
 /**
- * Slice a transcript line to the words inside [start, end].
+ * The lane a picture goes on.
  *
- * The corrected text may differ from the raw words by a homophone fix, so the
- * character offsets are scaled when the lengths disagree. Word timestamps are
- * the authority for what was actually spoken inside the window.
+ * `timeline_read` summarises a lane down to id/hidden/muted, which is not
+ * enough to tell a caption lane from a picture lane - the caption lane that
+ * a previous run left is exactly the lane a picture clip must not be dropped
+ * on. So the choice is made from `project_get`, where a lane carries its stack
+ * `order` and its caption look.
  */
-function sliceByWords(part, start, end, text) {
-  const words = part.words || [];
-  let raw = '';
-  const spans = [];
-  for (const w of words) {
-    const t = String(w.word || '');
-    if (!t) continue;
-    spans.push({ s: raw.length, e: raw.length + t.length, ws: Number(w.start), we: Number(w.end) });
-    raw += t;
-  }
-  if (!spans.length) return null;
-  const first = spans.find((sp) => sp.we > start + 0.02);
-  let last = null;
-  for (const sp of spans) if (sp.ws < end - 0.02) last = sp;
-  if (!first || !last || last.e <= first.s) return null;
-  let s = first.s;
-  let e = last.e;
-  if (text.length !== raw.length) {
-    const ratio = text.length / raw.length;
-    s = Math.round(s * ratio);
-    e = Math.round(e * ratio);
-  }
-  return text.slice(s, e).trim() || null;
+export function choosePictureLane(doc, items) {
+  const lanes = classifyLanes(doc, items);
+  if (!lanes.length) return null;
+  const base = lanes.filter((l) => !l.captions);
+  const withMedia = base.filter((l) => l.role === 'media' && l.clipCount > 0);
+  const video = base.find((l) => l.order === 'v');
+  const lowest = base[0];
+  return (withMedia[0] || video || lowest || lanes[0]).id;
 }
 
 export async function applyPlan({
@@ -114,7 +59,13 @@ export async function applyPlan({
   captions = false,
   analysis = null,
   corrections = null,
+  decisions = null,
   replace = false,
+  runId = null,
+  mediaKey = null,
+  profile = null,
+  targetSeconds = null,
+  cleanup = true,
   previewPath = null,
   exportPath = null,
   exportCodec = 'h264',
@@ -136,34 +87,53 @@ export async function applyPlan({
       pathToUse = made?.path || made?.project?.path || path.join(create.location, create.name);
       onProgress?.({ phase: 'project', percent: 100, message: `已创建工程 ${pathToUse}` });
     }
+    clearStaleLock(pathToUse);
     await mcp.callTool('project_open', { path: pathToUse });
-    await mcp.callTool('media_import', { path: pathToUse, file: plan.mediaPath });
+
+    const raw = await mcp.callTool('project_get', { path: pathToUse });
+    const doc = raw?.project && raw.project.lanes ? raw.project : raw;
+    const lanes = classifyLanes(doc, doc.items || {});
+    const manifestCopy = loadManifest(pathToUse);
+    const isOwned = (id) => (manifestCopy.ownedLanes || []).includes(id);
+
+    // Idempotent replace. Without a manifest (the project is new, or the AI
+    // never touched it) a `replace` run clears the timeline as before.
     let state = await mcp.callTool('timeline_read', { path: pathToUse });
+    const existing = state.timeline?.clips || [];
+    let removedClips = [];
+    if (replace) {
+      const mine = (manifestCopy.current?.clips || []).map((c) => c.clipId || c.id).filter(Boolean);
+      const toRemove = mine.length ? mine : existing.map((c) => c.id);
+      if (toRemove.length) {
+        await mcp.callTool('clips_remove', { path: pathToUse, clipIds: toRemove, ripple: false });
+        removedClips = toRemove;
+        state = await mcp.callTool('timeline_read', { path: pathToUse });
+      }
+    }
+
+    await mcp.callTool('media_import', { path: pathToUse, file: plan.mediaPath });
+    state = await mcp.callTool('timeline_read', { path: pathToUse });
     const media = (state.media || []).find((m) => samePath(m.path, plan.mediaPath));
     if (!media) throw new Error(`素材没有进入素材池: ${plan.mediaPath}`);
     const mediaDuration = Number(media.duration) || Number(plan.mediaDuration);
-    const lanes = state.timeline?.tracks || [];
-    if (!lanes.length) throw new Error('工程没有轨道');
-    // Pick the lane the cut lives on, not "whatever is first". After a run
-    // that added captions, the first lane can be a caption layer, and clips
-    // written there render as subtitles instead of picture.
-    const isCaptionLane = (lane) => Boolean(lane?.captions) || lane?.order === 'y';
-    const previousClips = state.timeline?.clips || [];
-    const usedLane = previousClips.find((c) => !isCaptionLane(lanes.find((l) => l.id === c.track)))?.track;
-    const trackId =
-      (usedLane && lanes.some((l) => l.id === usedLane) && usedLane) ||
-      lanes.find((l) => l.order === 'v')?.id ||
-      lanes.find((l) => !isCaptionLane(l))?.id ||
-      lanes[0].id;
 
-    if (replace) {
-      // Clear every lane, not just the one being written: a previous run may
-      // have left its cut on another lane, and a stale lane would be exported
-      // on top of the new one.
-      const existing = state.timeline?.clips || [];
-      if (existing.length) {
-        await mcp.callTool('clips_remove', { path: pathToUse, clipIds: existing.map((c) => c.id), ripple: false });
-        state = await mcp.callTool('timeline_read', { path: pathToUse });
+    const trackId = choosePictureLane(doc, doc.items || {});
+    if (!trackId) throw new Error('工程没有轨道');
+
+    // The AI caption lane of the previous run is removed before the new one is
+    // placed, so a project never carries two AI caption lanes.
+    const previousCaptionLane = manifestCopy.current?.captionLane;
+    const ownedEmptyCaptionLanes = lanes
+      .filter((l) => l.empty && l.captions && isOwned(l.id))
+      .map((l) => l.id);
+    const removeBefore = [...(previousCaptionLane ? [previousCaptionLane] : []), ...ownedEmptyCaptionLanes];
+    const removedLanes = [];
+    for (const id of removeBefore) {
+      try {
+        await mcp.callTool('edit_apply', { path: pathToUse, command: { op: 'removeTrack', trackId: id } });
+        removedLanes.push(id);
+      } catch (error) {
+        onProgress?.({ phase: 'tracks', percent: 100, message: `删除旧轨道 ${id} 失败：${error.message.slice(0, 80)}` });
       }
     }
 
@@ -194,13 +164,33 @@ export async function applyPlan({
     }
 
     let captionCount = 0;
+    let captionLane = null;
     if (captions) {
-    const cues = buildCaptions(analysis || plan.analysis || {}, plan, { corrections });
+      const cues = buildCues(analysis || plan.analysis || {}, plan, { corrections, decisions });
       if (cues.length) {
-        await mcp.callTool('captions_add', { path: pathToUse, captions: cues, offsetY: 0.35 });
+        const added = await mcp.callTool('captions_add', { path: pathToUse, captions: cues, offsetY: 0.35 });
+        captionLane = added?.createdId || null;
         captionCount = cues.length;
-        onProgress?.({ phase: 'captions', percent: 100, message: `字幕 ${cues.length} 条` });
+        onProgress?.({ phase: 'captions', percent: 100, message: `字幕 ${cues.length} 条，轨 ${captionLane}` });
       }
+    }
+
+    // Clean up the empty AI lanes this run did not need, and report what was
+    // left untouched. Removal goes through the engine, so it is undoable.
+    let cleanupReport = { remove: [], keep: [], report: [], removed: [] };
+    if (cleanup) {
+      // Save first so the snapshot is the applied timeline, not the empty
+      // project Concat still has on disk before this save.
+      await mcp.callTool('project_save', { path: pathToUse });
+      const snap = snapshotProject(pathToUse, runId || 'cleanup');
+      const after = await mcp.callTool('project_get', { path: pathToUse });
+      const doc2 = after?.project && after.project.lanes ? after.project : after;
+      const plan2 = planCleanup(classifyLanes(doc2, doc2.items || {}), manifestCopy, { keepTemplates: true });
+      cleanupReport = {
+        ...plan2,
+        snapshot: snap.file,
+        removed: await removeLanes(mcp, pathToUse, plan2.remove.map((l) => l.id)),
+      };
     }
 
     await mcp.callTool('project_save', { path: pathToUse });
@@ -232,7 +222,7 @@ export async function applyPlan({
       onProgress?.({ phase: 'export', percent: 100, message: `导出结束: ${exported?.state || 'done'}` });
     }
 
-    return {
+    const result = {
       projectPath: pathToUse,
       mediaId: media.id,
       trackId,
@@ -240,10 +230,37 @@ export async function applyPlan({
       duration,
       applied,
       captionCount,
+      captionLane,
+      removedClips,
+      removedLanes,
+      cleanup: cleanupReport,
       preview,
       exported,
     };
+    if (runId) {
+      recordApplied(pathToUse, runId, {
+        trackId,
+        captionLane,
+        applied,
+        duration,
+        captionCount,
+        exported: exported ? { path: exportPath, ...exported } : null,
+      });
+      const updated = loadManifest(pathToUse);
+      const run = (updated.runs || []).find((r) => r.runId === runId);
+      if (run && (mediaKey || profile || targetSeconds != null)) {
+        if (mediaKey) run.mediaKey = mediaKey;
+        if (profile) run.profile = profile;
+        if (targetSeconds != null) run.targetSeconds = targetSeconds;
+        recordApplied(pathToUse, runId, result);
+      }
+    }
+    await mcp.callTool('project_close', { path: pathToUse, save: true });
+    return result;
   } finally {
     mcp.close();
   }
 }
+
+/** Legacy name: the cue builder now lives with the caption decision trail. */
+export const buildCaptions = buildCues;

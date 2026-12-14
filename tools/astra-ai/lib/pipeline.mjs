@@ -97,6 +97,9 @@ export async function analyzeMedia({ mediaPath, settings, cacheDir, onProgress, 
     engines.asr = {
       engine: asr.engine,
       model: asr.model,
+      device: asr.device || cfg.device || 'cpu',
+      computeType: asr.computeType || cfg.computeType || 'int8',
+      cudaDevices: asr.cudaDevices ?? null,
       language: asr.language,
       elapsedSec: asr.elapsedSec ?? Math.round((Date.now() - started) / 100) / 10,
     };

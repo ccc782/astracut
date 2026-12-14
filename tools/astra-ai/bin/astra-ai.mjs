@@ -5,7 +5,7 @@
 // astra-ai: understand a real video, decide what to keep, and drive a real
 // Concat project over MCP. No simulated timeline, no second document model.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { analyzeMedia, planRoughCut } from '../lib/pipeline.mjs';
 import { applyPlan } from '../lib/apply.mjs';
@@ -26,6 +26,17 @@ Usage:
                [--target 50] [--cache <dir>] [--concat <exe>]
                [--captions] [--preview preview.png] [--export out.mp4]
                [--ai auto|on|off] [--profile tight|standard|rich]
+               [--round r6] [--cutpoints off] [--cleanup off]
+
+  astra-ai captions --project <dir> [--list-pending]
+                    [--accept <id>] [--reject <id>]
+                    [--accept-all-above <confidence>]
+                    [--apply] [--undo] [--concat <exe>]
+                    [--note "备注"]
+
+  captions 管低置信度纠错：原始 ASR 永久保留，候选带置信度，
+  高置信度自动应用，中低置信度进待确认；确认后用 --apply 写回真实
+  Concat 字幕轨，导出即用确认后的版本。
 
 Analysis / planning options:
   --asr-model <name>      faster-whisper model (default small)
@@ -263,6 +274,87 @@ async function commandApply(opts) {
   process.stdout.write(`${JSON.stringify({ out, ...result }, null, 2)}\n`);
 }
 
+async function commandCaptions(opts) {
+  if (!opts.project) throw new Error('captions 需要 --project');
+  const projectPath = path.resolve(String(opts.project));
+  const artifactDir = path.join(projectPath, 'astra-ai');
+  const corrections = readJson(path.join(artifactDir, 'corrections.json'));
+  const { collectPending, decide, applyDecisions } = await import('../lib/captions.mjs');
+  const { loadDecisions } = await import('../lib/manifest.mjs');
+
+  let pending = collectPending(corrections);
+  const existing = loadDecisions(projectPath);
+  for (const item of existing.items || []) {
+    const known = pending.find((p) => p.id === item.id);
+    if (known && item.status !== 'pending') known.status = item.status;
+    else if (!known) pending.push({ ...item, current: item.current || item.corrected });
+  }
+
+  const list = pending.filter((p) => p.status === 'pending');
+  if (opts.accept) {
+    const record = decide(projectPath, { action: 'accepted', itemId: String(opts.accept), note: String(opts.note || '') });
+    process.stdout.write(`已接受 ${record.id}: ${record.original} → ${record.candidate}（置信度 ${record.confidence}）\n`);
+    return;
+  }
+  if (opts.reject) {
+    const record = decide(projectPath, { action: 'rejected', itemId: String(opts.reject), note: String(opts.note || '') });
+    process.stdout.write(`已拒绝 ${record.id}，保留原文 ${record.original}\n`);
+    return;
+  }
+  if (opts['accept-all-above'] !== undefined) {
+    const floor = Number(opts['accept-all-above']);
+    const accepted = list.filter((p) => Number(p.confidence) >= floor);
+    for (const p of accepted) {
+      decide(projectPath, { action: 'accepted', itemId: p.id, note: `置信度 ${p.confidence} >= ${floor}` });
+    }
+    process.stdout.write(`接受 ${accepted.length} 条（>= ${floor}），其余保留原文\n`);
+    if (!accepted.length) {
+      process.stdout.write(`没有达到阈值 ${floor} 的候选\n`);
+    }
+    return;
+  }
+  if (opts.apply || opts.undo) {
+    if (opts.apply) {
+      clearLock(projectPath);
+      const plan = readJson(path.join(artifactDir, 'plan.json'));
+      const analysisPath = path.join(artifactDir, 'analysis.json');
+      const analysis = existsSync(analysisPath) ? readJson(analysisPath) : null;
+      const decisions = loadDecisions(projectPath);
+      const outcome = await applyDecisions({
+        projectPath,
+        corrections,
+        decisions,
+        plan,
+        analysis,
+        concatExe: resolveConcat(opts),
+      });
+      process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`);
+      return;
+    }
+    const { McpClient } = await import('../lib/mcp.mjs');
+    clearLock(projectPath);
+    const mcp = await McpClient.start(resolveConcat(opts));
+    try {
+      await mcp.callTool('project_open', { path: projectPath });
+      const result = await mcp.callTool('edit_undo', { path: projectPath });
+      process.stdout.write(`撤销一步，轨道 ${result?.timeline?.tracks?.length} 条\n`);
+    } finally {
+      mcp.close();
+    }
+    return;
+  }
+  process.stdout.write(`${JSON.stringify({
+    pending: list.length,
+    items: list,
+    decided: (existing.items || []).filter((i) => i.status !== 'pending'),
+  }, null, 2)}\n`);
+}
+
+function clearLock(projectPath) {
+  const lock = path.join(projectPath, 'concat.lock');
+  if (existsSync(lock)) rmSync(lock, { force: true });
+}
+
 async function commandRun(opts) {
   const video = opts.video || opts._[0];
   if (!video) throw new Error('run 需要 --video');
@@ -284,7 +376,10 @@ async function commandRun(opts) {
     if (analyst.configured) {
       onProgressNote(`模型端点 ${analyst.describe().baseUrl} · ${analyst.describe().model}（${analyst.describe().source}）`);
       const analysisProbe = await analyzeMedia({ mediaPath, settings, cacheDir, onProgress: progress, force: Boolean(opts.force) });
-      const create = existsSync(existing)
+      // A project is its folder plus concat.json. A folder left behind by a
+      // failed run is not a project; creating into it is the repair, not an
+      // error, so the decision keys on the project file, never the directory.
+      const create = existsSync(path.join(existing, 'concat.json'))
         ? null
         : {
             location,
@@ -306,6 +401,9 @@ async function commandRun(opts) {
         cacheDir,
         profile: String(opts.profile || 'standard'),
         captions: opts.captions !== undefined ? Boolean(opts.captions) : true,
+        cutpoints: String(opts.cutpoints || 'on') !== 'off',
+        round: String(opts.round || 'r6'),
+        cleanup: String(opts.cleanup || 'on') !== 'off',
         previewPath,
         exportPath,
         diarization: {
@@ -405,6 +503,7 @@ async function main() {
   if (command === 'plan') return commandPlan(opts);
   if (command === 'apply') return commandApply(opts);
   if (command === 'run') return commandRun(opts);
+  if (command === 'captions') return commandCaptions(opts);
   throw new Error(`未知命令: ${command}\n${USAGE}`);
 }
 

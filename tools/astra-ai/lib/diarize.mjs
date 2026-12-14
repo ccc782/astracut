@@ -123,3 +123,57 @@ export function speakerSummary(alignment, segments) {
     .sort((a, b) => b[1] - a[1])
     .map(([label, seconds]) => ({ speaker: label, seconds: Math.round(seconds * 10) / 10 }));
 }
+
+/**
+ * How confident the clustering is, from the voice embeddings the model wrote.
+ *
+ * A high margin means the voices are genuinely apart. This is about voice
+ * stability, not identity: two different people can share a voice, and the
+ * same person can be split into two clusters. It is reported, never assumed.
+ */
+export function speakerStability(diarization) {
+  const stability = diarization?.stability;
+  if (!stability) return null;
+  const embeddings = diarization.turnEmbeddings || [];
+  return {
+    ...stability,
+    turnsWithEmbeddings: embeddings.filter(Boolean).length,
+    turns: (diarization.turns || []).length,
+  };
+}
+
+/** Where the voice changes, and how long the pause between the voices was. */
+export function speakerSwitches(turns) {
+  const out = [];
+  let previous = null;
+  for (const turn of turns || []) {
+    if (!previous || previous.speakerLabel !== turn.speakerLabel) {
+      out.push({
+        at: Math.round(Number(turn.start) * 100) / 100,
+        from: previous?.speakerLabel ?? null,
+        to: turn.speakerLabel,
+        gap: previous ? Math.round((Number(turn.start) - previous.end) * 100) / 100 : 0,
+        duration: Math.round((Number(turn.end) - Number(turn.start)) * 100) / 100,
+      });
+      previous = turn;
+    } else {
+      previous.end = Math.max(previous.end, Number(turn.end));
+    }
+  }
+  return out;
+}
+
+/**
+ * Turns too short to carry a voice. They are marked, not dropped: the label
+ * on a 0.4s blip is noise, and it is not allowed to decide a speaker.
+ */
+export function shortTurns(turns, { minSeconds = 1.5 } = {}) {
+  return (turns || [])
+    .filter((t) => Number(t.end) - Number(t.start) < minSeconds)
+    .map((t) => ({
+      start: Math.round(Number(t.start) * 100) / 100,
+      end: Math.round(Number(t.end) * 100) / 100,
+      speakerLabel: t.speakerLabel,
+      seconds: Math.round((Number(t.end) - Number(t.start)) * 100) / 100,
+    }));
+}

@@ -42,10 +42,10 @@ export function segmentLines(segment, asrSegments, corrections = null) {
       const start = Math.max(from, Number(s.start));
       const end = Math.min(to, Number(s.end));
       return {
-        asrIndex: Number(s.index),
+        asrIndex: Number(s.index ?? s.id),
         start: round3(start),
         end: round3(end),
-        text: String(corrected.get(Number(s.index)) || s.text || '').trim(),
+        text: String(corrected.get(Number(s.index ?? s.id)) || s.text || '').trim(),
       };
     })
     .filter((l) => l.text);

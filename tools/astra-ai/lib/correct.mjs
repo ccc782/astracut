@@ -60,6 +60,25 @@ const CORRECTION_SYSTEM = `你是一名中文语音转写校对员。你只做�
 {"corrections":[{"index":<原句序号>,"original":"<原句>","corrected":"<改后整句>","kind":"proper_noun|brand|person|homophone|legal|idiom|other","reason":"<为什么>","evidence":"glossary|context|homophone","confidence":<0..1>}]}
 没有需要修改的就返回 {"corrections":[]}。`;
 
+const SEMANTIC_SYSTEM = `你是一名中文字幕审校员，做的是第二遍"讲不通"的检查。
+
+第一遍已经修了明显的同音错字。这一遍只做一件事：把每一句话按它真正想表达的意思默读一遍。如果某个词按字面意思在语境里讲不通，而换成一个同音或近音的词就通顺了，就把它作为候选提出来。
+
+重点类型：
+- 法律/刑事语境里，"这软件了"这类听错常常是"这软禁了""这拘留了"。
+- 宣传/通知语境里，"通电全网"常常是"通知全网"。
+- 直播口语里，品牌、人名、平台功能名、成语被听成别的同音词。
+
+规则：
+1. 只做同音/近音词替换，不润色、不删口头禅、不改语气、不补全句子。
+2. 候选句和原句除被替换的词以外必须一模一样；替换范围控制在两三个字内。
+3. 拿不准就给低置信度，或者不要提。
+4. 如果原句本来就通顺，不要为了凑数而改。
+
+输出严格 JSON：
+{"proposals":[{"index":<原句序号>,"original":"<原句>","candidate":"<候选整句>","kind":"homophone|near_homophone|context","reason":"<语境为什么讲不通，替换后为什么通顺>","confidence":<0..1>}]}
+没有把握的就返回 {"proposals":[]}。`;
+
 function bigramSimilarity(a, b) {
   const grams = (s) => {
     const set = new Set();
@@ -80,7 +99,7 @@ function bigramSimilarity(a, b) {
  * `segments` is [{index, start, end, text}]. Returns the same list with
  * `original`, `corrected`, `applied`, `confidence`, `edits` and `suggestions`.
  */
-export async function correctTranscript({ segments, llm = null, glossary = null, acceptAt = 0.75, onProgress }) {
+export async function correctTranscript({ segments, llm = null, glossary = null, acceptAt = 0.75, semantic = true, onProgress }) {
   const terms = glossary || loadGlossary();
   const work = segments.map((seg, i) => {
     const index = seg.index ?? i;
@@ -166,17 +185,72 @@ export async function correctTranscript({ segments, llm = null, glossary = null,
     }
   }
 
+  // Second pass: words that read as gibberish in context. These are never
+  // applied on their own; they become proposals a human decides on, which is
+  // what keeps a model's guess out of the subtitles when it is only plausible.
+  let semanticMeta = { used: false, model: null, error: null, proposals: 0 };
+  if (semantic && llm?.configured && work.length) {
+    const numbered = work.map((s) => `${s.index}\t${s.corrected}`).join('\n');
+    try {
+      const result = await llm.chatJson({
+        system: SEMANTIC_SYSTEM,
+        user: `转写全文（序号\\t文本）：\n${numbered}\n\n只返回 JSON。`,
+        temperature: 0,
+        maxTokens: 6000,
+        label: 'correct-semantic',
+      });
+      semanticMeta = {
+        used: true,
+        model: llm.describe().model,
+        error: null,
+        proposals: 0,
+        ms: result.ms,
+        usage: result.usage,
+      };
+      const byIndex = new Map(work.map((s) => [s.index, s]));
+      const seen = new Set();
+      for (const p of result.data?.proposals || []) {
+        const target = byIndex.get(Number(p.index));
+        if (!target) continue;
+        const candidate = String(p.candidate || '').trim();
+        if (!candidate || candidate === target.corrected) continue;
+        const similarity = bigramSimilarity(target.corrected, candidate);
+        if (similarity < 0.45) continue;
+        const key = `${target.index}|${candidate}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        target.suggestions.push({
+          corrected: candidate,
+          kind: p.kind || 'homophone',
+          reason: p.reason || '',
+          evidence: 'context-semantic',
+          confidence: Math.max(0, Math.min(1, Number(p.confidence) || 0)),
+        });
+        semanticMeta.proposals += 1;
+      }
+    } catch (err) {
+      semanticMeta = { used: false, model: llm.describe().model, error: err.message, proposals: 0 };
+      onProgress?.({ phase: 'correct', percent: 60, message: `语义纠错候选失败，忽略：${err.message.slice(0, 80)}` });
+    }
+  }
+
   const applied = work.filter((s) => s.applied).length;
   const suggestions = work.reduce((n, s) => n + s.suggestions.length, 0);
-  onProgress?.({ phase: 'correct', percent: 100, message: `纠错 ${applied} 句，待人工确认 ${suggestions} 条` });
+  onProgress?.({
+    phase: 'correct',
+    percent: 100,
+    message: `纠错 ${applied} 句，待人工确认 ${suggestions} 条（语义候选 ${semanticMeta.proposals}）`,
+  });
   return {
     version: 1,
     engine: llmMeta.used ? 'glossary+model' : 'glossary',
     model: llmMeta.model,
     modelError: llmMeta.error,
+    semantic,
+    semanticMeta,
     acceptAt,
     glossaryTerms: terms.length,
-    stats: { segments: work.length, applied, suggestions, glossaryEdits: glossaryHits },
+    stats: { segments: work.length, applied, suggestions, glossaryEdits: glossaryHits, semanticProposals: semanticMeta.proposals },
     segments: work,
   };
 }

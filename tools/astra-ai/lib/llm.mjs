@@ -173,7 +173,7 @@ export class LlmClient {
     let lastError = null;
 
     for (const withJsonMode of attempts) {
-      for (let transportTry = 0; transportTry < 3; transportTry += 1) {
+      for (let transportTry = 0; transportTry < 5; transportTry += 1) {
         const started = Date.now();
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -209,7 +209,11 @@ export class LlmClient {
             if (withJsonMode && res.status >= 400 && res.status < 500) break;
             lastError = new LlmError(`HTTP ${res.status}`, { status: res.status, body: text, url, model: this.provider.model });
             if (res.status === 429 || res.status >= 500) {
-              await new Promise((r) => setTimeout(r, 1200 * (transportTry + 1)));
+              // A gateway rate limit is transient and can outlast a short
+              // retry ladder; back off longer so one run does not die on it.
+              const base = res.status === 429 ? 2000 : 1200;
+              const wait = base * 2 ** transportTry + Math.floor(Math.random() * 400);
+              await new Promise((r) => setTimeout(r, Math.min(wait, 15000)));
               continue;
             }
             throw lastError;

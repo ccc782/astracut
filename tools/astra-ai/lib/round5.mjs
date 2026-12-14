@@ -21,6 +21,15 @@ import { applyReview, measureExport, reviewPlan, planMetrics, verdictOf } from '
 import { LlmClient, llmLogPath } from './llm.mjs';
 import { proposeEdgeTrims, applyEdgeTrims, trimTrailingFillers } from './trim.mjs';
 import { buildCandidates, buildUnits } from './roughcut.mjs';
+import { applyCutpoints, auditCutpoints } from './cutpoints.mjs';
+import {
+  beginRun,
+  archivePlan,
+  mediaKey as mediaKeyOf,
+  loadDecisions,
+  listPlanHistory,
+} from './manifest.mjs';
+import { speakerSwitches, speakerStability, shortTurns } from './diarize.mjs';
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -34,8 +43,10 @@ function writeJson(file, value) {
 }
 
 function cachePath(cacheDir, key, name) {
-  return path.join(cacheDir, key, 'r5', name);
+  return path.join(cacheDir, key, roundTag, name);
 }
+
+let roundTag = 'r5';
 
 export async function runProduction({
   mediaPath,
@@ -47,6 +58,9 @@ export async function runProduction({
   cacheDir,
   profile = 'standard',
   captions = true,
+  cutpoints = true,
+  round = 'r5',
+  cleanup = true,
   previewPath = null,
   exportPath = null,
   diarization = {},
@@ -57,11 +71,19 @@ export async function runProduction({
   const artifactDir = path.join(projectPath, 'astra-ai');
   mkdirSync(artifactDir, { recursive: true });
   const llmLog = llmLogPath(projectPath);
+  roundTag = round;
 
   // ---------------------------------------------------------------- analysis
   const analysis = await analyzeMedia({ mediaPath, settings, cacheDir, onProgress, force });
   const mediaName = path.basename(mediaPath);
   const duration = analysis.probe.duration;
+  const key = mediaKeyOf(mediaPath, analysis.probe);
+  const { runId, run, repeat } = beginRun(projectPath, {
+    key,
+    mediaPath,
+    profile,
+    targetSeconds,
+  });
   onProgress?.({ phase: 'analyze', percent: 100, message: `素材 ${duration.toFixed(1)}s` });
 
   // ------------------------------------------------------------- diarization
@@ -97,7 +119,7 @@ export async function runProduction({
     end: s.end,
     text: s.text,
   }));
-  const alignment = diar ? alignSpeakers(asrSegments, diar) : asrSegments.map((s) => ({ index: s.index, speaker: 'unknown' }));
+  const alignment = diar ? alignSpeakers(asrSegments, diar) : asrSegments.map((s) => ({ index: s.index ?? s.id, speaker: 'unknown' }));
   const speakers = diar ? speakerSummary(alignment, asrSegments) : [];
 
   // -------------------------------------------------------------- correction
@@ -196,8 +218,39 @@ export async function runProduction({
   writeJson(path.join(artifactDir, 'plans.json'), built);
   for (const p of built.plans) onProgress?.({ phase: 'plan', percent: 60, message: planSummaryLine(p) });
 
-  const chosen = built.plans.find((p) => p.profile === profile) || built.plans.find((p) => p.profile === 'standard') || built.plans[0];
+  let chosen = built.plans.find((p) => p.profile === profile) || built.plans.find((p) => p.profile === 'standard') || built.plans[0];
   writeJson(path.join(artifactDir, 'plan-proposed.json'), chosen);
+
+  // ---------------------------------------------------------- cut points
+  // Judge where each segment starts and stops, against the word timestamps,
+  // and pull a boundary back to the utterance it cuts into when it starts on
+  // a pronoun, a connective or the middle of a sentence. Recorded before and
+  // after, so the report can show the difference.
+  let cutpointBefore = chosen;
+  let cutpointsReport = null;
+  if (cutpoints) {
+    cutpointBefore = JSON.parse(JSON.stringify(chosen));
+    const result = applyCutpoints(chosen, {
+      asr: analysis.asr,
+      scenes: analysis.scenes || null,
+      turns: diar ? diar.turns || [] : [],
+    });
+    chosen = result.plan;
+    cutpointsReport = {
+      extended: result.extended,
+      reports: result.reports,
+    };
+    writeJson(path.join(artifactDir, 'cutpoints-before.json'), {
+      plan: cutpointBefore,
+      reports: result.reports.map((r) => ({ index: r.index, sourceStart: r.contentStart, sourceEnd: r.contentEnd })),
+    });
+    onProgress?.({
+      phase: 'cutpoints',
+      percent: 100,
+      message: `切点评估 ${result.reports.length} 段，回补 ${result.extended} 段`,
+    });
+  }
+  archivePlan(projectPath, { ...chosen, runId, history: 'plan' }, runId);
 
   // ------------------------------------------------------------ edge cleanup
   // A kept beat often opens on "thanks for the gift" chatter. The analyst names
@@ -272,7 +325,24 @@ export async function runProduction({
   }
   writeJson(path.join(artifactDir, 'plan.json'), finalPlan);
 
+  // The boundaries that actually go on the timeline are the trimmed ones, so
+  // they are audited again - read only - to record the final cut-point quality.
+  if (cutpoints) {
+    const audit = auditCutpoints(finalPlan, {
+      asr: analysis.asr,
+      scenes: analysis.scenes || null,
+      turns: diar ? diar.turns || [] : [],
+    });
+    cutpointsReport = { ...cutpointsReport, before: cutpointsReport?.reports || [], after: audit.reports };
+    writeJson(path.join(artifactDir, 'cutpoints-final.json'), {
+      reports: audit.reports,
+      extended: audit.extended,
+      trimmed: trims,
+    });
+  }
+
   // ------------------------------------------------------------------ apply
+  const decisions = loadDecisions(projectPath);
   const applied = await applyPlan({
     plan: finalPlan,
     analysis,
@@ -281,7 +351,13 @@ export async function runProduction({
     create,
     concatExe,
     captions,
+    decisions,
     replace: true,
+    runId,
+    mediaKey: key,
+    profile: finalPlan.profile,
+    targetSeconds,
+    cleanup,
     previewPath,
     exportPath,
     exportCodec: String(settings?.exportCodec || 'h264'),
@@ -329,9 +405,15 @@ export async function runProduction({
     title: chosen.title,
     summary: chosen.summary,
     topic: understanding.topic,
+    runId,
+    repeat,
     speakers,
+    diarizationStability: diar ? speakerStability(diar) : null,
+    diarizationSwitches: diar ? speakerSwitches(diar.turns || []) : [],
+    diarizationShortTurns: diar ? shortTurns(diar.turns || []) : [],
     diarizationError: diarError,
     correctionStats: corrections.stats,
+    correctionPending: corrections.segments.reduce((n, s) => n + (s.suggestions?.length || 0), 0),
     kept: understanding.kept,
     candidates: understanding.candidates,
     profiles: built.plans.map((p) => ({
@@ -353,7 +435,12 @@ export async function runProduction({
     },
     trims,
     trimError,
+    cutpoints: cutpointsReport,
     clips: applied.clips,
+    captionLane: applied.captionLane,
+    removedClips: applied.removedClips,
+    removedLanes: applied.removedLanes,
+    cleanup: applied.cleanup,
     captions: applied.captionCount,
     preview: applied.preview,
     export: applied.exported,
