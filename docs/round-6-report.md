@@ -340,14 +340,21 @@ Round 5 的「视频片段被放进字幕轨」这个真实缺陷，本轮通过
 | --- | --- |
 | 分支 | `main` |
 | 实现提交 | `896bba27` — feat(ai): round 6 - judged cut points, caption decision loop, lane hygiene |
-| 报告提交 | 见本文件所在提交（docs） |
+| 报告提交 | `c9f0d745`（docs: round 6 delivery report），另有本报告的最后一次 docs 修正提交 |
 | 远端 | `https://github.com/ccc782/astracut` |
-| 推送 | 见 §7.1 |
+| 推送 | 已成功：`39e74b40..c9f0d745 main -> main` |
 | 工作区 | 提交后干净（`git status --short` 为空） |
 
 ### 7.1 推送结果
 
-推送结果与 commit 校验记录在本轮最终答复中，避免把未执行的步骤写成已完成。
+`git push origin main` 实际输出：
+
+```text
+To https://github.com/ccc782/astracut.git
+   39e74b40..c9f0d745  main -> main
+```
+
+推送后 `git status --short` 无输出（工作区干净），分支 `main`。
 
 ---
 
