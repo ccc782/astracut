@@ -398,7 +398,7 @@ impl SoundsPane {
                     id: card.into(),
                     name: sound.name.as_str().into(),
                     duration: sound.duration as f32,
-                    detail: SharedString::new(),
+                    detail: category_label(&sound.category).into(),
                     removable: true,
                     ready: true,
                     progress: -1.0,
