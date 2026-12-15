@@ -211,11 +211,9 @@ export async function reviewPlan({ llm, plan, understanding, transcriptSample = 
 }
 
 export function verdictOf({ measurements, review, metrics }) {
-  // Two different things are being reported here. `problems` are hard
-  // failures of the render or of the plan, and they flip the verdict. The
-  // reviewer's "needs_work" is a judgement with named issues, not a broken
-  // export, so it is surfaced as `notes` and keeps the run in
-  // pass_with_notes instead of pretending everything is perfect.
+  // Render validity and editorial quality are separate. A playable render
+  // with a reviewer verdict of needs_work is usable for review, but must not
+  // be reported as a passing cut.
   const problems = [];
   const notes = [];
   if (measurements && !measurements.checks.durationMatchesPlan) {
@@ -230,10 +228,10 @@ export function verdictOf({ measurements, review, metrics }) {
     notes.push('独立评审判为 needs_work');
     for (const issue of (review.issues || []).slice(0, 6)) notes.push(String(issue));
   }
-  const status = problems.length ? 'fail' : notes.length ? 'pass_with_notes' : 'pass';
+  const status = problems.length ? 'fail' : review?.verdict === 'needs_work' ? 'needs_work' : notes.length ? 'pass_with_notes' : 'pass';
   return {
     status,
-    pass: problems.length === 0,
+    pass: problems.length === 0 && review?.verdict !== 'needs_work',
     problems,
     notes,
   };

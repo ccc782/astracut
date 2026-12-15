@@ -11,6 +11,7 @@ import { analyzeMedia, planRoughCut } from '../lib/pipeline.mjs';
 import { applyPlan } from '../lib/apply.mjs';
 import { LlmClient } from '../lib/llm.mjs';
 import { runProduction } from '../lib/round5.mjs';
+import { createVersion, listVersions, restoreVersion } from '../lib/versions.mjs';
 
 const VERSION = '0.1.0';
 
@@ -33,6 +34,9 @@ Usage:
                     [--accept-all-above <confidence>]
                     [--apply] [--undo] [--concat <exe>]
                     [--note "备注"]
+
+  astra-ai versions --project <dir> [--create <label>] [--restore <version-id>]
+    创建检查点或恢复版本前，工程必须已在 Concat 中关闭；恢复会先保留当前状态并另建分支。
 
   captions 管低置信度纠错：原始 ASR 永久保留，候选带置信度，
   高置信度自动应用，中低置信度进待确认；确认后用 --apply 写回真实
@@ -350,6 +354,22 @@ async function commandCaptions(opts) {
   }, null, 2)}\n`);
 }
 
+function commandVersions(opts) {
+  if (!opts.project) throw new Error('versions 需要 --project');
+  const projectPath = path.resolve(String(opts.project));
+  if (opts.create) {
+    const version = createVersion(projectPath, { label: String(opts.create), reason: '手动版本' });
+    process.stdout.write(`${JSON.stringify({ created: version, versions: listVersions(projectPath) }, null, 2)}\n`);
+    return;
+  }
+  if (opts.restore) {
+    const restored = restoreVersion(projectPath, String(opts.restore));
+    process.stdout.write(`${JSON.stringify({ ...restored, versions: listVersions(projectPath) }, null, 2)}\n`);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify({ projectPath, versions: listVersions(projectPath) }, null, 2)}\n`);
+}
+
 function clearLock(projectPath) {
   const lock = path.join(projectPath, 'concat.lock');
   if (existsSync(lock)) rmSync(lock, { force: true });
@@ -504,6 +524,7 @@ async function main() {
   if (command === 'apply') return commandApply(opts);
   if (command === 'run') return commandRun(opts);
   if (command === 'captions') return commandCaptions(opts);
+  if (command === 'versions') return commandVersions(opts);
   throw new Error(`未知命令: ${command}\n${USAGE}`);
 }
 

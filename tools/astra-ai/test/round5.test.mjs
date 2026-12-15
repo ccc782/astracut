@@ -98,15 +98,15 @@ test('a subtitle is clipped to the words that survived the trim', () => {
   assert.equal(cues[0].end, 3.5);
 });
 
-test('a short clip is not padded to the target length', () => {
-  // 37.6s against a 60s target is a pass; padding would be the failure.
+test('a short but technically valid clip is not padded and editorial issues block a pass', () => {
+  // A target is guidance, but a cut with named editorial issues is not a quality pass.
   const verdict = verdictOf({
     measurements: { checks: { durationMatchesPlan: true, durationDelta: 0, blackFrames: [], longSilences: [] } },
     review: { verdict: 'needs_work', issues: ['某段字幕断句'] },
     metrics: { shoutoutSegments: 0, forcedToTarget: false },
   });
-  assert.equal(verdict.status, 'pass_with_notes');
-  assert.equal(verdict.pass, true);
+  assert.equal(verdict.status, 'needs_work');
+  assert.equal(verdict.pass, false);
   assert.equal(verdict.notes[0], '独立评审判为 needs_work');
 });
 

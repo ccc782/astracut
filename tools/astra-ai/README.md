@@ -67,7 +67,24 @@ node bin/astra-ai.mjs run --video raw.mp4 --location /path/to/projects --name My
 #   --speakers N            force a speaker count
 #   --diar-threshold 0.6    clustering threshold
 #   --analyst-model <id>    override the understanding model
+
+# 5. inspect or create immutable project versions
+node bin/astra-ai.mjs versions --project /path/to/Project
+node bin/astra-ai.mjs versions --project /path/to/Project --create before-hand-edit
+# Restore a version as a new branch (the Concat project must be closed)
+node bin/astra-ai.mjs versions --project /path/to/Project --restore <version-id>
 ```
+
+Each AI run records a checkpoint before editing and after saving. A checkpoint
+contains `project.concat`, `concat.json`, AI decisions, model-call records and
+archived plans; source media is referenced, never copied. Every file is
+SHA-256 checked. Restoring first saves the current state as a recovery
+checkpoint, then writes the selected checkpoint as a new branch. Restore is
+refused while `concat.lock` exists so an open editor cannot be overwritten.
+Manual checkpoints also require a closed project so they cannot capture stale
+disk bytes instead of the editor's in-memory document.
+If a restore is interrupted, `astra-ai/versions/restore-in-progress.json`
+identifies both the requested version and its rollback checkpoint.
 
 `run` writes under `<project>/astra-ai/`: `analysis.json`, `diarization.json`,
 `corrections.json`, `understanding.json`, `plans.json`, `plan-proposed.json`,

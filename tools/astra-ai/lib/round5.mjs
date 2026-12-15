@@ -30,6 +30,7 @@ import {
   listPlanHistory,
 } from './manifest.mjs';
 import { speakerSwitches, speakerStability, shortTurns } from './diarize.mjs';
+import { createVersion } from './versions.mjs';
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -68,6 +69,9 @@ export async function runProduction({
   force = false,
   onProgress,
 }) {
+  const previousVersion = existsSync(path.join(projectPath, 'project.concat'))
+    ? createVersion(projectPath, { label: `${round}-before`, reason: 'AI 剪辑前自动保存' })
+    : null;
   const artifactDir = path.join(projectPath, 'astra-ai');
   mkdirSync(artifactDir, { recursive: true });
   const llmLog = llmLogPath(projectPath);
@@ -83,6 +87,7 @@ export async function runProduction({
     mediaPath,
     profile,
     targetSeconds,
+    round,
   });
   onProgress?.({ phase: 'analyze', percent: 100, message: `素材 ${duration.toFixed(1)}s` });
 
@@ -90,7 +95,7 @@ export async function runProduction({
   const diarFile = cachePath(cacheDir, analysis.key, 'diarization.json');
   let diar = null;
   let diarError = null;
-  if (analysis.probe.hasAudio) {
+  if (analysis.probe.hasAudio && diarization.enabled !== false) {
     if (!force && existsSync(diarFile)) {
       diar = readJson(diarFile);
       onProgress?.({ phase: 'diarize', percent: 100, message: `命中缓存：${diar.speakerCount} 个声纹簇` });
@@ -111,6 +116,8 @@ export async function runProduction({
         onProgress?.({ phase: 'diarize', percent: 100, message: `说话人分离失败：${err.message.slice(0, 120)}` });
       }
     }
+  } else if (analysis.probe.hasAudio) {
+    onProgress?.({ phase: 'diarize', percent: 100, message: '按设置跳过说话人分离' });
   }
 
   const asrSegments = (analysis.asr?.segments || []).map((s, i) => ({
@@ -451,5 +458,13 @@ export async function runProduction({
   writeJson(path.join(artifactDir, 'analysis.json'), analysis);
   if (diar) writeJson(path.join(artifactDir, 'diarization.json'), diar);
   writeJson(path.join(artifactDir, 'corrections.json'), corrections);
+  result.versions = {
+    before: previousVersion,
+    after: createVersion(projectPath, {
+      label: `${round}-after`,
+      reason: 'AI 剪辑完成',
+      parent: previousVersion?.id || null,
+    }),
+  };
   return result;
 }

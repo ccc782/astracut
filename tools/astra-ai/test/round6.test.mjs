@@ -238,4 +238,5 @@ test('a correction proposal is a decision, not a silent edit', () => {
 test('a run id is unique and stable across calls', () => {
   const ids = new Set(Array.from({ length: 200 }, () => newRunId()));
   assert.equal(ids.size, 200);
+  assert.match(newRunId('r7'), /^r7-/);
 });

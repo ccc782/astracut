@@ -54,10 +54,11 @@ export function mediaKey(mediaPath, probe = null) {
   return createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 20);
 }
 
-export function newRunId() {
+export function newRunId(round = 'r6') {
   const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
   const salt = createHash('sha1').update(`${process.pid}:${Math.random()}:${Date.now()}`).digest('hex').slice(0, 6);
-  return `r6-${stamp}-${salt}`;
+  const prefix = String(round || 'r6').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'run';
+  return `${prefix}-${stamp}-${salt}`;
 }
 
 export function loadManifest(projectPath) {
@@ -84,10 +85,10 @@ export function saveManifest(projectPath, manifest) {
  * Start a run. A repeat is a run over the same media in the same project:
  * only then may previous AI output be replaced in place.
  */
-export function beginRun(projectPath, { key, mediaPath, profile, targetSeconds, planPath = null, source = 'astra-ai' }) {
+export function beginRun(projectPath, { key, mediaPath, profile, targetSeconds, planPath = null, source = 'astra-ai', round = 'r6' }) {
   const manifest = loadManifest(projectPath);
   const repeat = Boolean(manifest.mediaKey && key && manifest.mediaKey === key && manifest.current);
-  const runId = newRunId();
+  const runId = newRunId(round);
   manifest.mediaKey = key || manifest.mediaKey;
   manifest.mediaPath = mediaPath || manifest.mediaPath;
   manifest.lastRunAt = new Date().toISOString();
