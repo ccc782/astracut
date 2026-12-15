@@ -109,7 +109,9 @@
 ## 7. Git
 
 - 基线分支：`main`；起始提交 `ed5664d7`。
-- 本报告记录的是实施结果；实现提交、推送与工作区状态以本轮最终 Git 记录为准。
+- 实现代码提交：`fac913d7`（`feat: add recoverable AstraCut project versions`）。
+- 本报告在该实现提交之后补录；报告提交 ID 以本轮最终交付回执中的 HEAD 为准。
+- 未推送；本轮只提交本地 Git。
 - `audit/round-7/` 是本机测试证据目录，按仓库 ignore 规则不进入 Git；成片、工程、日志和快照留在本机。
 
 ## 8. 下一轮
