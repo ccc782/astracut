@@ -149,10 +149,6 @@ const VERSION_PAGE: i32 = 6;
 /// The Scripts and apps page's index: leaving it drops what was typed
 /// there and not applied.
 const SERVER_PAGE: i32 = 4;
-/// The Shortcuts page's index, which the launch screen's Keyboard
-/// shortcuts card opens the sheet on.
-pub const SHORTCUTS_PAGE: i32 = 7;
-
 /// One downloadable model, as the settings sheet shows it.
 #[derive(Clone, Debug)]
 pub struct ModelState {

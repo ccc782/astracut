@@ -1285,16 +1285,6 @@ component SearchField inherits Rectangle {
     }
 }
 
-/// One of the page's links: where it goes by name - see `start::link` in
-/// Rust, and "shortcuts", which opens Settings - and the word on it.
-struct HomeLink {
-    name: string,
-    glyph: Glyph,
-    title: string,
-    /// Leaves the app for a web page: the arrow says so.
-    external: bool,
-}
-
 // One of the sidebar's verbs: a mark and a word, centred. The primary one
 // is the page's ink turned into a surface, the way the website's one light
 // pill is; the others are a step up from the panel they sit on.
@@ -1338,84 +1328,6 @@ component SideButton inherits Pressable {
             font-weight: Theme.weight-title;
             vertical-alignment: center;
             overflow: elide;
-        }
-    }
-}
-
-// One of the page's links, as a line: a mark, the word, and an arrow out
-// when it opens a web page. The foot of the sidebar is a column of them,
-// and the narrow page's foot a list.
-component SideLink inherits Pressable {
-    in property <HomeLink> item;
-
-    label: root.item.title;
-    radius: 9px;
-    height: 34px;
-    background: root.lit || root.down ? Theme.launch-raised : Colors.transparent;
-
-    animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                glyph: root.item.glyph;
-                size: 15px;
-                tint: root.lit ? Theme.fg : Theme.fg-muted;
-            }
-        }
-
-        Text {
-            horizontal-stretch: 1;
-            text: root.item.title;
-            color: root.lit ? Theme.fg : Theme.fg-muted;
-            font-size: Theme.fs-lg;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        if root.item.external: VerticalLayout {
-            alignment: center;
-            Icon {
-                glyph: Glyph.arrow-up-right;
-                size: 12px;
-                tint: root.lit ? Theme.fg-muted : Theme.fg-dim;
-            }
-        }
-    }
-}
-
-// A word that goes somewhere: the version line's release notes.
-component TextLink inherits Pressable {
-    in property <string> text;
-
-    label: root.text;
-    radius: Theme.r-xs;
-    width: link-text.preferred-width + 14px;
-    height: 22px;
-
-    HorizontalLayout {
-        alignment: start;
-        spacing: 3px;
-
-        link-text := Text {
-            text: root.text;
-            color: root.lit ? Theme.fg : Theme.fg-muted;
-            font-size: Theme.fs-sm;
-            vertical-alignment: center;
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                glyph: Glyph.arrow-up-right;
-                size: 11px;
-                tint: root.lit ? Theme.fg : Theme.fg-dim;
-            }
         }
     }
 }
@@ -1638,44 +1550,15 @@ component EmptyProjects inherits Rectangle {
     }
 }
 
-// The links, and the words on them, in one place: the wide page has them
-// at the foot of its sidebar, the narrow one as a list at its own foot.
-global Links {
-    out property <HomeLink> docs: {
-        name: "guides", glyph: Glyph.book, external: true,
-        title: I18n.t("start.documentation"),
-    };
-    out property <HomeLink> keys: {
-        name: "shortcuts", glyph: Glyph.keyboard, external: false,
-        title: I18n.t("start.keyboardShortcuts"),
-    };
-    out property <HomeLink> code: {
-        name: "github", glyph: Glyph.github, external: true,
-        title: "GitHub",
-    };
-    out property <HomeLink> chat: {
-        name: "discord", glyph: Glyph.discord, external: true,
-        title: "Discord",
-    };
-    out property <HomeLink> report: {
-        name: "report", glyph: Glyph.bug, external: true,
-        title: I18n.t("start.reportProblem"),
-    };
-    out property <[HomeLink]> desk: [docs, keys, code, chat, report];
-}
-
 // ── the screen ───────────────────────────────────────────────────────────
 
 // The wide page: a desk's window, from 680px across to a 4K screen.
 //
 // Two panels on the window's ground, the shape a creative tool's home has:
 //
-// - a sidebar that stays put: the verbs at its head - New project, Open
-//   project and, where CapCut has drafts here, Import - then what is new in
-//   this version, and the page's links as a column of lines at its foot;
-// - the projects, in a panel of their own that takes every pixel the
-//   sidebar leaves and scrolls by itself, so the verbs and the links never
-//   leave the screen however many projects there are.
+// - a sidebar that stays put: New project, Open project and, where CapCut
+//   has drafts here, Import;
+// - the projects, in a panel of their own that takes the remaining space.
 component WideHome inherits Rectangle {
     in property <[RecentProjectData]> recents;
     in property <int> recents-total;
@@ -1694,7 +1577,6 @@ component WideHome inherits Rectangle {
     callback reveal-recent(path: string);
     callback search-edited(query: string);
     callback sort-changed(sort: int);
-    callback link(name: string);
 
     /// Between the panels, and between them and the window's edges.
     property <length> gutter: 12px;
@@ -1720,7 +1602,6 @@ component WideHome inherits Rectangle {
 
         property <int> verbs: root.capcut ? 3 : 2;
         property <length> verbs-h: self.verbs * 44px + (self.verbs - 1) * 8px;
-        property <length> links-h: Links.desk.length * 34px;
         VerticalLayout {
             padding: 12px;
             spacing: 8px;
@@ -1749,14 +1630,6 @@ component WideHome inherits Rectangle {
 
             Rectangle { vertical-stretch: 1; }
 
-            VerticalLayout {
-                padding-top: 4px;
-
-                for item in Links.desk: SideLink {
-                    item: item;
-                    clicked => { root.link(item.name); }
-                }
-            }
         }
     }
 
@@ -1923,7 +1796,6 @@ component NarrowHome inherits Rectangle {
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback search-edited(query: string);
-    callback link(name: string);
 
     property <length> pad: 16px;
     property <bool> searchable: root.recents-total > 8;
@@ -2053,23 +1925,6 @@ component NarrowHome inherits Rectangle {
 
             Rectangle { height: 32px; }
 
-            // The page's links, as the sidebar's foot has them on a desk:
-            // one line each, on one surface.
-            Rectangle {
-                border-radius: Theme.r-lg;
-                background: Theme.launch-panel;
-                height: list.preferred-height;
-
-                list := VerticalLayout {
-                    padding: 6px;
-
-                    for item in Links.desk: SideLink {
-                        height: 44px;
-                        item: item;
-                        clicked => { root.link(item.name); }
-                    }
-                }
-            }
         }
     }
 }
@@ -2104,8 +1959,6 @@ export component StartScreen inherits Rectangle {
     callback open-settings();
     callback search-edited(query: string);
     callback sort-changed(sort: int);
-    /// One of the page's links, by name; see `start::link` in Rust.
-    callback link(name: string);
 
     property <bool> narrow: root.width < 680px;
 
@@ -2130,7 +1983,6 @@ export component StartScreen inherits Rectangle {
         reveal-recent(path) => { root.reveal-recent(path); }
         search-edited(query) => { root.search-edited(query); }
         sort-changed(sort) => { root.sort-changed(sort); }
-        link(name) => { root.link(name); }
     }
 
     if root.narrow: NarrowHome {
@@ -2149,7 +2001,6 @@ export component StartScreen inherits Rectangle {
         open-recent(path) => { root.open-recent(path); }
         forget-recent(path) => { root.forget-recent(path); }
         search-edited(query) => { root.search-edited(query); }
-        link(name) => { root.link(name); }
     }
 }
 

@@ -56,9 +56,6 @@ pub enum StartMsg {
     SearchEdited(String),
     /// How the projects are ordered: [`SORT_RECENT`] or [`SORT_NAME`].
     Sort(i32),
-    /// One of the learn-and-community cards, or the version line, by the
-    /// name [`link`] knows it by.
-    Link(String),
     /// Files or folders dropped on the launch screen: a project folder
     /// opens, and anything else starts a new project to go into.
     Dropped(Vec<PathBuf>),
@@ -92,35 +89,6 @@ pub fn shown<'a>(
         shown.sort_by_cached_key(|recent| recent.info.name.to_lowercase());
     }
     shown
-}
-
-/// The official site, which the guides and the developer docs are pages of:
-/// the same site as [`HOME`], under its own paths.
-const SITE: &str = "https://concatapp.com";
-/// Concat's home on the web: its library and its forum.
-const HOME: &str = "https://concatapp.com/";
-/// The repository: the code, the issues, the releases.
-pub const REPOSITORY: &str = "https://github.com/jub0t/Concat";
-
-/// Where each of the launch screen's links goes, by the name the screen
-/// sends. One table, so a moved page is one line here. Every address is a
-/// page of the website's own content - src/content/guides in its
-/// repository - or the repository's, and None for a name nobody sends.
-/// "shortcuts" is not here: it opens Settings, not a page.
-pub fn link(name: &str) -> Option<String> {
-    Some(match name {
-        "guides" => format!("{SITE}/guides/"),
-        "report" => format!("{SITE}/guides/report-a-problem/"),
-        "github" => REPOSITORY.to_owned(),
-        // The gradient card: Concat's home on the web.
-        "website" => HOME.to_owned(),
-        // The invite the README carries.
-        "discord" => "https://discord.gg/DVuPfpXfqP".to_owned(),
-        // The notes for the release this build is, under the tag the
-        // release workflow pushes.
-        "release-notes" => format!("{REPOSITORY}/releases/tag/v{}", env!("CARGO_PKG_VERSION")),
-        _ => return None,
-    })
 }
 
 /// The sheet on the launch screen.
@@ -338,25 +306,6 @@ impl StartPane {
                 } else {
                     SORT_RECENT
                 };
-            }
-            StartMsg::Link(name) => {
-                if name == "shortcuts" {
-                    use crate::panes::settings::{SHORTCUTS_PAGE, SettingsMsg};
-                    studio.handle(crate::panes::Msg::Settings(SettingsMsg::Open));
-                    studio.handle(crate::panes::Msg::Settings(SettingsMsg::PageChanged(
-                        SHORTCUTS_PAGE,
-                    )));
-                    return;
-                }
-                let Some(url) = link(&name) else {
-                    log::warn!(
-                        "start: the launch screen asked for a link called {name:?}, which there is none of; nothing opened"
-                    );
-                    return;
-                };
-                if let Err(error) = platform::open_link(&url) {
-                    studio.notify(&tf("start.couldNotOpenLink", &[&url, &error]), true);
-                }
             }
             StartMsg::Dropped(paths) => self.dropped_on(paths, studio),
         }
@@ -667,30 +616,6 @@ mod tests {
         assert_eq!(names(shown(&list, "SUMMER", SORT_RECENT)), ["beach vlog"]);
         assert_eq!(names(shown(&list, "pod 12", SORT_RECENT)), ["Podcast 12"]);
         assert!(shown(&list, "nothing", SORT_RECENT).is_empty());
-    }
-
-    /// Every link the launch screen sends goes somewhere, and the release
-    /// notes are this build's tag.
-    #[test]
-    fn every_link_has_an_address() {
-        for name in [
-            "guides",
-            "report",
-            "github",
-            "discord",
-            "website",
-            "release-notes",
-        ] {
-            assert!(
-                link(name).is_some_and(|url| url.starts_with("https://")),
-                "{name}"
-            );
-        }
-        assert_eq!(
-            link("release-notes").unwrap(),
-            format!("{REPOSITORY}/releases/tag/v{}", env!("CARGO_PKG_VERSION"))
-        );
-        assert_eq!(link("nowhere"), None);
     }
 
     /// Only a name the sheet made up is replaced; a typed one is kept.

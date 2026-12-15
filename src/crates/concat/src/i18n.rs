@@ -51,6 +51,9 @@ pub struct Language {
 /// The code the interface starts in, and the language of the keys.
 pub const ENGLISH: &str = "en";
 
+/// AstraCut's first-run interface language.
+pub const DEFAULT_LOCALE: &str = "zh-Hans";
+
 /// The locales the app ships, as `(code, file)`. `en.json` is the
 /// inventory - every key, with its English - which is what a translator
 /// starts a new file from, and what every language falls back to.

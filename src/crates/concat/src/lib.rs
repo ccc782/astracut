@@ -998,10 +998,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_sort_changed(on_window!(|state, sort: i32| {
         state.handle(Msg::Start(StartMsg::Sort(sort)));
     }));
-    app.on_start_link(on_window!(|state, name: SharedString| {
-        state.handle(Msg::Start(StartMsg::Link(name.to_string())));
-    }));
-
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {
         state.workspace = (width, height);
