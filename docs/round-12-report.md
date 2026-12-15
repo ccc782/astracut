@@ -25,6 +25,8 @@
 - 抽取 `whoosh-fast-hard.wav` 进行实下载；真实 SHA-256 与上游 manifest 匹配。
 - `cargo +1.95.0-x86_64-pc-windows-msvc fmt --check --package concat` 通过。
 - 本轮未安装整包，未修改用户的音频数据；尚未在 GUI 里观察分类或预听/上时间线操作。
+- 本轮 Windows Quick 重建未完成：`whisper-rs-sys` 的 bindgen 找不到 `libclang.dll`。尝试通过 winget 安装 LLVM，但安装源连接 GitHub 失败（`0x80072efd`）；所以当前本机便携 exe 没有包含本轮“分类文字”UI 改动。既有 exe 的音频库可读取兼容索引，但界面需重建后才会显示分类。
+- Debian quick profile 因首次编译完整依赖耗时较长而停止；未得到成功或失败的构建结论。
 - Linux Concat crate 测试链接先前被实例内存限制以 SIGKILL 终止；本轮代码没有宣称该测试通过。
 
 ## 文件
