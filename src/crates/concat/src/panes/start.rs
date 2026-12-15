@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
-//! The launch screen's sheet: a new project's name, place, shape, size
-//! and rate, the verb that opens one that already exists, and the project
-//! grid's own two verbs.
+//! The launch screen's default project creation, the verb that opens one
+//! that already exists, and the project grid's own two verbs.
 
 use std::path::{Path, PathBuf};
 
@@ -200,12 +199,12 @@ impl StartPane {
     pub fn update(&mut self, msg: StartMsg, studio: &mut Studio) {
         match msg {
             StartMsg::Compose => {
-                self.composing = true;
-                // A name somebody typed is kept for next time; one this
-                // sheet made up moves on past the folders already there.
+                // New project is a direct action: pick a free default name,
+                // create the project, and enter the editor without a form.
                 if is_untitled(&self.name) {
                     self.name = self.free_untitled();
                 }
+                self.create(studio);
             }
             StartMsg::Dismiss => {
                 self.composing = false;
@@ -383,7 +382,10 @@ impl StartPane {
                     ));
                 }
             }
-            Err(error) => self.error = error,
+            Err(error) => {
+                self.error = error.clone();
+                studio.notify(&error, true);
+            }
         }
     }
 
