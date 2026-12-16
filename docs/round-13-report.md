@@ -10,8 +10,9 @@
 - 可运行包已放在 `audit/round-13/portable/AstraCut/`，大小约 418 MB。包含 AstraCut、FFmpeg 8.1 DLL、ONNX Runtime 1.28.0、VC++ runtime、许可证文件及便携数据目录。
 - `AstraCut.exe --version` 实际运行，输出 `astracut 0.2.14`，退出码 0。
 - SFX Kit 安装到 `%LOCALAPPDATA%\app.astracut.editor\audio`；320 个音效和 320 条元数据均在索引中，缺失文件 0、重复 ID 0。逐项检查 320 个文件的 SHA-256，全部与上游 manifest 匹配。
-- 另将已安装的音效库复制进独立便携包的 `portable/audio`，便携版不依赖本机全局数据目录。
+- 另将已安装的音效库复制进独立便携包的 `portable/audio`，便携版不依赖本机全局数据目录。完整包大小约 0.39 GiB。
 - `cargo +1.95.0-x86_64-pc-windows-msvc fmt --manifest-path src/Cargo.toml --all -- --check` 通过；`git diff --check` 通过。
+- 完整便携压缩包：`audit/round-13/AstraCut-Windows-x64-0.2.14-quick.zip`，SHA-256 `43f554490c7579abba551b0fef4c825e81c7a4d746f1b313d65aa8387e81e6cf`。压缩包重新列目录确认有启动脚本、程序、320 WAV、音效索引及 metadata。
 
 ## 本轮使用的素材及许可证
 
@@ -39,33 +40,38 @@
 |---|---|
 | Windows Quick 构建 | 已验证通过，17 分 38 秒 |
 | AstraCut `--version` | 已验证通过，退出码 0 |
+| Linux/Xvfb 工作台 smoke | 通过，`--smoke` 退出码 0；日志记录工作台启动至首帧约 766 ms |
+| Linux/Xvfb 导出 smoke | 通过，真实输出 1920×1080、24 fps、H.264、48 帧、31,163 bytes；libopenh264 软件编码，llvmpipe 绘制 |
+| Linux/Xvfb 截图 | `audit/round-13/screenshots/ui-round13.png`，可见 AstraCut 标题及简体中文工作台入口 |
+| 导出文件检查 | `audit/round-13/xvfb-smoke-export.mp4`，2 秒，1920×1080 H.264 24 fps + AAC 48 kHz 立体声，31,163 bytes；SHA-256 `c9f3b74d59bdab8c78902831861b19e1dd6a8580149eab5366b5830e74cf8895` |
 | Rust 格式检查 | 已验证通过 |
 | 音效库索引 | 320 条，缺失 0，重复 ID 0 |
 | 音效文件 SHA-256 | 320/320 通过 |
 | 音效 WAV 编码抽查 | PCM S24LE，48 kHz，2 声道 |
-| Windows GUI 工作台视觉验收 | 未执行：不启动或操作正在使用的 Windows 桌面窗口 |
-| 新建工程、预听音效、入轨、导出 | 本轮未通过 GUI 操作验证 |
+| Windows GUI 工作台视觉验收 | 未执行：不启动或操作正在使用的 Windows 桌面窗口；Linux 截图仅证明隔离 Linux 构建可启动 |
+| Windows 新建工程、音效预听、入轨 | 未通过 Windows GUI 操作验证；Linux 固定素材 smoke export 不等价于人工操作验收 |
 | `cargo test` / npm test | 未运行；此仓库是 Rust workspace，没有 npm 工程 |
 | 生产 `--profile app` | 未构建，本轮可用包是 `quick` 开发构建 |
 
-Linux/Xvfb 构建与隔离 GUI smoke 已启动，以单任务编译方式运行；当前会话中若未在报告提交前得到退出结果，保留为未验证项，并在日志注明状态，不冒报通过。
+Linux/Xvfb 构建首次因 `No space left on device (os error 28)` 失败。将上一轮生成的 6.9 GB 编译缓存保留并迁移至实例系统盘、释放数据盘空间，修正 ONNX Runtime linker symlink 后，第二次构建通过。`--smoke` 和 `--smoke-export` 随后真实通过。虚拟环境无硬件 GPU/音频设备，所以使用 llvmpipe 和软件编码；不把它写成 GPU 验收。
 
 ## 软件包
 
 - 目录：`audit/round-13/portable/AstraCut/`
 - 启动：双击 `启动 AstraCut.cmd` 或运行 `AstraCut.exe`。
 - `portable/` 使设置、模型和音频库保存在包目录内；Round 12 安装的全局音效仍保留在 `%LOCALAPPDATA%\app.astracut.editor\audio`，未覆盖项目或工程。
-- `AstraCut.exe` SHA-256 在最终打包后补录。
+- `AstraCut.exe` SHA-256：`61887e00f3859987f25f5697fecaa8a9054bea93b38fe9dc6f3049267abd3948`。
+- 可直接解压的完整包：`audit/round-13/AstraCut-Windows-x64-0.2.14-quick.zip`（约 281 MB）。
 
 ## 未完成和边界
 
-- 未在用户可见桌面弹窗，因此没有本轮工作台截图，也没有用鼠标验证分类卡片、预听、加号入轨或导出。
+- 未在用户可见 Windows 桌面弹窗，因此没有 Windows 截图，也没有在 Windows 用鼠标验证分类卡片、预听、加号入轨。隔离 Linux/Xvfb 工作台截图已留证。
 - Quick 构建证明改动已可编译并能处理 `--version`，不能代替最终 Release 包和视觉/音频验收。
-- Linux/Xvfb 构建结果待补；如果本轮资源受限，将其明确记录为未完成，不将正在编译说成成功。
-- 测试截图和控制台证据需在隔离 Xvfb 实际运行后补入 `audit/round-13/`。
+- Linux 最终构建日志已下载到 `audit/round-13/build-linux-xvfb.log`；smoke 和导出日志分别为 `audit/round-13/smoke-linux-xvfb.log`、`audit/round-13/export-linux-xvfb.log`。Xvfb 无硬件 GPU/音频输出设备。
+- 仍未通过 GUI 人工验收 320 个音效的预听、加号放置及项目导出完整流程。
 
 ## Git
 
 - 开发源分支：`main`
-- 本报告提交和推送状态：待提交。
+- 本报告提交和推送状态：`589270c9` 已推送到 `origin/main`；Round 13 的隔离 GUI 和导出证据随后补交。
 - 构建产物及依赖下载放在 `audit/` 或用户级构建目录，不纳入源代码 Git 变更。
