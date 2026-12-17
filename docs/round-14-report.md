@@ -38,6 +38,7 @@
 | `git diff --check` | 通过 |
 | `cargo +1.95.0-x86_64-pc-windows-msvc test --manifest-path ../astracut/src/Cargo.toml --profile quick -p concat-mcp` | 通过：11 个单测、3 个 E2E；doc tests 0 项 |
 | 本轮 Windows headless MCP 真实工具链 | 通过：8 个顺序请求，结果保存后回读，退出码 0 |
+| Round 14 便携包解压验收 | 通过：解压后运行 `--version` 得到 `astracut 0.2.14`，再完成同样 8 个 MCP 请求并保存真实工程 |
 | Windows Quick 程序构建 | 使用当前源代码对应的本机 `quick` 可执行文件完成真实运行；此前 Round 14 代码构建已成功，测试再次编译 MCP crate。 |
 
 首次执行 `cargo fmt` 未加 workspace 所需的 `--all`，cargo 返回 `Failed to find targets`；补上 `--all` 后格式检查通过。首次 headless smoke 使用 PowerShell 同步读取管道未能取得首个回复，未创建工程；随后换成带超时的 Python JSON-RPC 客户端完成完整验收。首次在 Python 创建目录符号链接受 Windows 权限限制，改用 Windows junction 后通过。上述尝试都在独立临时/验收目录中，没有影响用户数据。
@@ -48,11 +49,19 @@
 - 本轮没有做 GUI 预听、听感主观评分或从该验收工程导出视频；Round 13 的独立 GUI 音效验收仍是已有证据，不等同于本轮 Windows MCP 调用链。
 - 新工具只读取已安装的本地音效库，不下载音效；未安装的音效不会出现在结果中。
 - Windows GUI 验收未进行。Linux/Xvfb 结果不能替代 Windows 桌面人工验收。
+- 可分发包是 Quick 构建，不是 `app`/Release profile；本轮没有生成新的安装器。
 - 之前的临时 smoke 因同步读取阻塞而停止；没有遗留项目写入。有效项目及日志保存在上述隔离证据目录。
 
 ## Git
 
 - 分支：`main`。
 - 实现提交：`bc4f0a2d`（`Expose installed sound library to MCP agents`）。
-- 报告随后单独提交；推送结果以最终 `git push` 回执为准。
+- 报告和便携包交付信息在后续提交中补齐。
 - `audit/` 下可复现脚本和验收产物受仓库忽略规则管理，不会进入源码提交；报告和代码会提交。
+
+## 便携包
+
+- 新包目录：`audit/round-14/portable/AstraCut/`；启动文件仍为 `启动 AstraCut.cmd`，Round 13 包未覆盖。
+- 压缩包：`audit/round-14/AstraCut-Windows-x64-0.2.14-round14-quick.zip`，225,956,077 bytes；SHA-256 `2ef8a3d008c92e4c68abea8a993a107c1379ff7b44453fc16fab8910c696c19e`。压缩包包含新版 `AstraCut.exe`、320 个 WAV 音效、启动脚本、许可证及第三方声明。
+- 实际解压压缩包后，从解压目录启动 `AstraCut.exe --version`，输出 `astracut 0.2.14`；随后直接从该解压目录程序启动 MCP，真实执行搜索、建项、导入、入轨、保存及回读，退出码 0。日志在 `audit/round-14/evidence/mcp-sound-flow-zipped.txt`。
+- 便携包文件由忽略的 `audit/` 产物保存，不会随源码 commit 上传 GitHub。源码和报告已提交到 `main`；包可从本机工程目录直接使用。
