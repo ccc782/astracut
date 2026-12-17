@@ -56,7 +56,7 @@ Tools are named for what they do, and their argument schemas are generated from 
 | --- | --- |
 | Projects | `project_list`, `project_create`, `project_open`, `project_save`, `project_close`, `project_set_video` |
 | Reading | `timeline_read` (compact: lanes, clips in time order, media, ids), `project_get` (everything), `concat_version` |
-| Media | `media_probe`, `media_import` |
+| Media | `media_probe`, `media_import`, `sound_library_search` (searches the installed audio library and SFX Kit metadata; returns the file path to pass to `media_import`) |
 | Editing | `clip_add`, `clips_add_sequence`, `clip_trim`, `clips_split`, `clips_move`, `clips_move_to_new_lane`, `clips_remove`, `clip_update`, `clip_transform`, `clip_speed`, `clip_frame`, `track_add`, `timeline_linkage` |
 | Picture | `clip_masks`, `mask_key_set`, `clip_stabilize`, `timeline_background` |
 | Titles and captions | `title_add`, `shapes_list` (the Stickers cards and the style each places), `title_style_words` (some words in another colour, weight, size...), `title_clear_word_styles`, `captions_add` (on a caption lane of their own; restyle them all with `edit_apply` and `setCaptionLook`) |
@@ -67,6 +67,16 @@ Tools are named for what they do, and their argument schemas are generated from 
 | Looking | `preview_frame` (the composited frame as an image), `project_cover` (the project's cover as a PNG), `clips_bounds` (where each title and shape is drawn) |
 
 Edits stay in memory until `project_save`, as in the window. Times are seconds; a keyframe's position is a fraction of its clip (0 to 1); sizes and offsets are fractions of the frame.
+
+### Choosing and placing a sound
+
+`sound_library_search` searches the user's local audio library, including the SFX Kit sidecar's description, tags, recommended/avoided uses, synchronization notes, timing and voiceover level. It does not download files. Use a returned `mediaPath` with `media_import`, then place the returned `mediaId` with `clip_add` (or `clips_add_sequence`) on an audio lane. This uses the same project media bin and timeline model as other edits.
+
+```json
+{"query":"轻松庆祝","limit":10}
+```
+
+Without `query`, the tool lists the first 30 installed entries; `limit` is 1–100 and `category` filters by a category label.
 
 ## Protocol
 

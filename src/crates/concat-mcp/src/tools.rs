@@ -79,6 +79,8 @@ pub enum Action {
     Mask,
     /// `preview.frame`, as an image.
     PreviewFrame,
+    /// The installed sound library, searched by its metadata and name.
+    SoundLibrary,
 }
 
 /// How a reply is shown to the agent.
@@ -174,6 +176,15 @@ pub fn catalogue() -> Vec<Tool> {
             destructive: false,
             idempotent: true,
             action: Action::Version,
+        },
+        Tool {
+            name: "sound_library_search",
+            title: "Search the sound library",
+            description: "Searches sounds installed in this AstraCut user's audio library, including their names, Chinese categories, descriptions, tags, recommended uses, avoid-use notes, synchronization points, timing and voiceover mix guidance. Results include the actual local media path: pass it to media_import, then use clip_add with the returned media id to place it on the timeline. An empty query lists sounds; `limit` is capped at 100. This reads only the local library and its optional SFX Kit metadata sidecar; it does not download anything.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::SoundLibrary,
         },
         method(
             "project_list",
@@ -667,6 +678,15 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
             Some(schema)
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
+        Action::SoundLibrary => Some(json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Optional text matched against the sound name, category, description, tags, use and avoid notes. Empty lists all sounds." },
+                "category": { "type": "string", "description": "Optional exact category filter, case-insensitive." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30, "description": "Maximum number of results." }
+            },
+            "additionalProperties": false
+        })),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -777,11 +797,105 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
+        Action::SoundLibrary => sound_library(arguments),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
         }
     }
+}
+
+/// Finds sounds from the local app data directory without opening or changing
+/// a project. Metadata is optional so a normal user library remains searchable.
+fn sound_library(mut arguments: Value) -> Result<Outcome, ApiError> {
+    let invalid = |why: &str| ApiError::invalid(format!("invalid arguments: {why}"));
+    let fields = arguments
+        .as_object_mut()
+        .ok_or_else(|| invalid("the arguments are an object"))?;
+    let query = fields
+        .remove("query")
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::trim)
+                .map(str::to_lowercase)
+                .ok_or_else(|| invalid("`query` is a string"))
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let category = fields
+        .remove("category")
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::trim)
+                .map(str::to_lowercase)
+                .ok_or_else(|| invalid("`category` is a string"))
+        })
+        .transpose()?;
+    let limit = match fields.remove("limit") {
+        None | Some(Value::Null) => 30,
+        Some(value) => value
+            .as_u64()
+            .filter(|limit| (1..=100).contains(limit))
+            .ok_or_else(|| invalid("`limit` is an integer from 1 to 100"))?
+            as usize,
+    };
+    if let Some(unknown) = fields.keys().next() {
+        return Err(invalid(&format!("unknown field `{unknown}`")));
+    }
+
+    let dirs = concat_api::AppDirs::locate().map_err(ApiError::failed)?;
+    let library = concat_host::sounds::Library::open(&dirs);
+    let metadata_path = library.dir.join("sfx-kit-metadata.json");
+    let metadata = std::fs::read(&metadata_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|value| value.get("sounds").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    let metadata_by_id: std::collections::HashMap<_, _> = metadata
+        .iter()
+        .filter_map(|entry| Some((entry.get("id")?.as_str()?, entry)))
+        .collect();
+
+    let mut matched = Vec::new();
+    for sound in &library.sounds {
+        if category
+            .as_deref()
+            .is_some_and(|wanted| sound.category.to_lowercase() != wanted)
+        {
+            continue;
+        }
+        let extra = metadata_by_id.get(sound.id.as_str()).copied();
+        let searchable = serde_json::to_string(&json!({
+            "name": sound.name,
+            "category": sound.category,
+            "metadata": extra,
+        }))
+        .unwrap_or_default()
+        .to_lowercase();
+        if !query.is_empty() && !searchable.contains(&query) {
+            continue;
+        }
+        matched.push(json!({
+            "id": sound.id,
+            "name": sound.name,
+            "category": sound.category,
+            "durationSeconds": sound.duration,
+            "mediaPath": library.path_of(sound),
+            "metadata": extra,
+        }));
+        if matched.len() == limit {
+            break;
+        }
+    }
+    Ok(Outcome::json(json!({
+        "libraryPath": library.dir,
+        "metadataSource": metadata_path,
+        "totalAvailable": library.sounds.len(),
+        "matched": matched.len(),
+        "results": matched,
+    })))
 }
 
 /// `clip_masks`: a clip patch with only its masks.
@@ -1009,6 +1123,10 @@ mod tests {
     fn samples() -> Vec<(&'static str, Value)> {
         vec![
             ("concat_version", json!({})),
+            (
+                "sound_library_search",
+                json!({ "query": "庆祝", "limit": 10 }),
+            ),
             ("project_list", json!({})),
             (
                 "project_create",
@@ -1194,6 +1312,9 @@ mod tests {
         for (name, sample) in samples() {
             let (tool, schema) = toolbox.find(name).unwrap_or_else(|| panic!("no {name}"));
             check(schema, &sample, schema, name).unwrap_or_else(|why| panic!("{why}"));
+            if matches!(tool.action, Action::SoundLibrary) {
+                continue;
+            }
             let built = match tool.action {
                 Action::Method { method, .. } => request(method, sample.clone()),
                 Action::Command { op } => edit(op, sample.clone()),
@@ -1209,6 +1330,7 @@ mod tests {
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
+                Action::SoundLibrary => unreachable!("handled above"),
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));
             // Back again: the request as the API writes it fits the API's
