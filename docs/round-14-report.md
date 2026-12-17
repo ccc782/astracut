@@ -53,5 +53,6 @@
 ## Git
 
 - 分支：`main`。
-- 本轮实现和报告的 commit ID、推送状态将在最终提交后回填。
+- 实现提交：`bc4f0a2d`（`Expose installed sound library to MCP agents`）。
+- 报告随后单独提交；推送结果以最终 `git push` 回执为准。
 - `audit/` 下可复现脚本和验收产物受仓库忽略规则管理，不会进入源码提交；报告和代码会提交。
