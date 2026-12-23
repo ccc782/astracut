@@ -91,7 +91,7 @@ pub fn hf_mirror(url: &str) -> Option<String> {
 /// preference is where to look first, never the only place to look.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum SourcePreference {
-    /// Concat's mirror, then Hugging Face, then upstream, then hf-mirror.
+    /// Concat's mirror, then hf-mirror, then Hugging Face, then upstream.
     #[default]
     Auto,
     /// Concat's own release first.
@@ -204,9 +204,14 @@ fn sources_for(
         SourcePreference::Custom => custom.iter().cloned().for_each(&mut push),
     }
     push(github);
+    // The mirror before the host it mirrors. huggingface.co cannot be reached
+    // from mainland China, and a download that starts there waits the whole
+    // read timeout out before it gives up and falls through. The bytes are
+    // checked against the same digest whichever source they came from, so
+    // trying the mirror first costs nothing anywhere it is not needed.
+    hf_mirrored.iter().cloned().for_each(&mut push);
     hugging_face.iter().cloned().for_each(&mut push);
     push(upstream.to_owned());
-    hf_mirrored.iter().cloned().for_each(&mut push);
     custom.iter().cloned().for_each(&mut push);
     ordered
 }
@@ -698,11 +703,11 @@ mod tests {
         let upstream = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin";
         let list = sources_for("ggml-tiny.bin", upstream, SourcePreference::Auto, "");
         assert_eq!(list.len(), 3);
-        assert_eq!(list[1], upstream);
         assert_eq!(
-            list[2],
+            list[1],
             "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"
         );
+        assert_eq!(list[2], upstream);
         // and first, when that is the preference
         let list = sources_for("ggml-tiny.bin", upstream, SourcePreference::HfMirror, "");
         assert!(list[0].starts_with("https://hf-mirror.com/"));
