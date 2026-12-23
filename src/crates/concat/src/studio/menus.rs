@@ -717,7 +717,7 @@ impl Studio {
     /// their media. The engine command splits the clip, inserts the hold, and
     /// ripples the rest of the lane.
     pub fn freeze_at_playhead(&mut self) {
-        let at = doc_view::tick(f64::from(self.playhead));
+        let playhead = doc_view::tick(f64::from(self.playhead.max(0.0)));
         let target = self
             .menu_target
             .clone()
@@ -726,7 +726,6 @@ impl Studio {
                 self.clip(id).is_some_and(|clip| {
                     matches!(self.kind(clip), Kind::Video | Kind::Image)
                         && !self.lane_locked(clip.lane)
-                        && cuts(clip, at)
                 })
             });
         let Some((id, clip)) = target.and_then(|id| {
@@ -735,6 +734,15 @@ impl Studio {
         }) else {
             self.notify(&t("studio.parkPlayheadToFreeze"), true);
             return;
+        };
+
+        // The frame to hold: the playhead while it is inside the clip, the
+        // clip's middle otherwise. A clip merely selected still freezes, so
+        // the verb does not look broken until the playhead is parked by hand.
+        let at = if cuts(&clip, playhead) {
+            playhead
+        } else {
+            doc_view::tick(doc_view::start_s(&clip) + doc_view::len_s(&clip) / 2.0)
         };
 
         let still = if self.kind(&clip) == Kind::Video {
@@ -1046,7 +1054,6 @@ impl Studio {
     /// a still the playhead is inside of, to freeze there; and one video
     /// or sound clip to reverse, while no reverse is running.
     pub(super) fn transform_tools(&self) -> (bool, bool, bool) {
-        let at = doc_view::tick(f64::from(self.playhead));
         let sole = self.selection.len() == 1;
         let mut picture = false;
         let mut freezable = false;
@@ -1064,7 +1071,11 @@ impl Studio {
                 continue;
             }
             picture = true;
-            if sole && (video || kind == Kind::Image) && cuts(clip, at) {
+            // A selected picture can always be frozen: the verb holds the
+            // frame under the playhead when it sits inside the clip and the
+            // clip's middle when it does not, so it never greys out just
+            // because the playhead was left somewhere else.
+            if sole && (video || kind == Kind::Image) {
                 freezable = true;
             }
         }

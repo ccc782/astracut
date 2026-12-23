@@ -44,6 +44,7 @@ mod i18n;
 mod keymap;
 mod meters;
 mod motion_tiles;
+mod package_zh;
 mod platform;
 /// What a backend's hooks say of the window, for safe start: it drew a
 /// frame, or the person used it. On a desktop `DropHandler` says it. See
