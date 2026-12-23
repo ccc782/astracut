@@ -1074,18 +1074,27 @@ impl SettingsPane {
                     // reader's language; whisper's sizes by the engine's
                     // table.
                     let fast = model.id == concat_speech::parakeet::ID;
+                    // Whisper's sizes are named by the engine's table in
+                    // English; the Chinese table overrides them where it has a
+                    // line, and a model nobody has translated keeps the
+                    // manifest's own words.
+                    let (name, note) = if fast {
+                        (
+                            t("settings.fastCaptionsModel"),
+                            t("settings.fastCaptionsModelNote"),
+                        )
+                    } else {
+                        (
+                            crate::package_zh::transcriber(&model.id)
+                                .map_or_else(|| model.label.clone(), str::to_owned),
+                            crate::package_zh::transcriber_note(&model.id)
+                                .map_or_else(|| model.blurb.clone(), str::to_owned),
+                        )
+                    };
                     ModelState {
                         id: model.id.clone(),
-                        name: if fast {
-                            t("settings.fastCaptionsModel")
-                        } else {
-                            model.label.clone()
-                        },
-                        note: if fast {
-                            t("settings.fastCaptionsModelNote")
-                        } else {
-                            model.blurb.clone()
-                        },
+                        name,
+                        note,
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.starts_with("tiny") {
                             2
@@ -1113,8 +1122,10 @@ impl SettingsPane {
                         downloading.get(&model.id).copied().unwrap_or((None, false));
                     ModelState {
                         id: model.id.clone(),
-                        name: model.label.clone(),
-                        note: model.blurb.clone(),
+                        name: crate::package_zh::speaker(&model.id)
+                            .map_or_else(|| model.label.clone(), str::to_owned),
+                        note: crate::package_zh::speaker_note(&model.id)
+                            .map_or_else(|| model.blurb.clone(), str::to_owned),
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.contains("int8") { 4 } else { 5 },
                         installed: model.downloaded,

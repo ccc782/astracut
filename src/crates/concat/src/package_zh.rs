@@ -437,3 +437,50 @@ pub fn group(name: &str) -> Option<&'static str> {
 pub fn group_or(name: &str) -> String {
     group(name).map_or_else(|| name.to_owned(), str::to_owned)
 }
+
+/// A transcription model's Chinese name, by its whisper.cpp id - `base`,
+/// `small.en`, and so on. None keeps the engine's own English.
+pub fn transcriber(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "tiny.en" => "微型（英语）",
+        "tiny" => "微型（多语言）",
+        "base.en" => "基础（英语）",
+        "base" => "基础（多语言）",
+        "small.en" => "小型（英语）",
+        "small" => "小型（多语言）",
+        _ => return None,
+    })
+}
+
+/// What a transcription model is for, in Chinese.
+pub fn transcriber_note(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "tiny.en" => "最快的草稿，人名和标点较粗。",
+        "tiny" => "最快的草稿，任何语言。",
+        "base.en" => "最均衡：稳定的字幕，约为实时的十倍。",
+        "base" => "稳定的字幕，任何语言。",
+        "small.en" => "用词明显更好，但慢几倍。",
+        "small" => "本机可选的最高质量，任何语言。",
+        _ => return None,
+    })
+}
+
+/// A text-to-speech model's Chinese name.
+pub fn speaker(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "chatterbox-turbo-q8" => "录音棚嗓音",
+        "kokoro-82m-v1.0" => "多种嗓音",
+        "system-voice" => "手机嗓音",
+        _ => return None,
+    })
+}
+
+/// What a text-to-speech model is for, in Chinese.
+pub fn speaker_note(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "chatterbox-turbo-q8" => "最接近录音棚的嗓音；可用自带声音，也可用你自己的任意一段录音。英语，较慢，约一吉字节。",
+        "kokoro-82m-v1.0" => "八种语言共五十四种嗓音：英语、西班牙语、法语、印地语、意大利语、日语、中文和葡萄牙语。速度快，占用轻。",
+        "system-voice" => "手机自带的声音：即时可用，说它的语言，无需下载。",
+        _ => return None,
+    })
+}
