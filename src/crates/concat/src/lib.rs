@@ -2038,9 +2038,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<Focus>()
         .on_release(|| Shell::with(|_, app| app.invoke_blur()));
     editor.on_shortcut(move |action: SharedString| match action.as_str() {
-        "import" | "export" | "settings" | "zoom-in" | "zoom-out" | "start" | "end"
-        | "prev-edit" | "next-edit" | "snap" | "magnetic" | "linkage" | "pan" | "preview-axis"
-        | "preview-full" => {
+        "import" | "export" | "settings" | "zoom-in" | "zoom-out" | "zoom-fit" | "start"
+        | "end" | "prev-edit" | "next-edit" | "snap" | "magnetic" | "linkage" | "pan"
+        | "preview-axis" | "preview-full" => {
             Shell::with(|_, app| app.invoke_app_menu_selected(action.clone()));
         }
         _ => Shell::with(|shell, app| {
@@ -2183,8 +2183,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 // menu's own handler, so the key and the row cannot come
                 // apart — the same door on_shortcut keeps open.
                 "save" | "undo" | "redo" | "import" | "export" | "settings" | "zoom-in"
-                | "zoom-out" | "start" | "end" | "prev-edit" | "next-edit" | "snap" | "pan"
-                | "preview-axis" | "preview-full" | "delete" => {
+                | "zoom-out" | "zoom-fit" | "start" | "end" | "prev-edit" | "next-edit"
+                | "snap" | "pan" | "preview-axis" | "preview-full" | "delete" => {
                     let _asked = studio::Asked::by("shortcut");
                     app.invoke_app_menu_selected(SharedString::from(action));
                 }
@@ -2810,6 +2810,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "sort-kind" => state.handle(Msg::Media(MediaMsg::SortChanged(2))),
                         "zoom-in" => state.handle(Msg::Timeline(TimelineMsg::ZoomIn)),
                         "zoom-out" => state.handle(Msg::Timeline(TimelineMsg::ZoomOut)),
+                        // The whole cut across the pane: the way back from
+                        // a deep zoom without dragging the scrollbar home.
+                        "zoom-fit" => {
+                            let width = state.lanes.width;
+                            state.handle(Msg::Timeline(TimelineMsg::ZoomToFit(width)));
+                        }
                         "start" => {
                             state.pause();
                             state.seek(0.0);

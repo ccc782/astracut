@@ -41,6 +41,8 @@ On the start screen only `Ctrl` + `O`, `Ctrl` + `Q` (Windows/Linux) and `Ctrl` +
 
 `Q` and `W` cut the selected clips the playhead is over, as one undo step; with nothing selected they cut the one clip under the playhead, and ask you to select one when there are several. On a magnetic timeline the gap closes up, and after `Q` the playhead lands on the frame it was showing. Both are also in a clip's right-click menu, which is the **More** menu on a phone.
 
+On the timeline the wheel walks the cut rather than the stack of tracks, the way CapCut, Resolve and Premiere walk it. `Shift` + the wheel scrolls the tracks instead, for a cut with more lanes than the pane shows, and `Ctrl` + the wheel zooms about the pointer.
+
 ## Project and app
 
 | Shortcut | Action |
@@ -51,6 +53,7 @@ On the start screen only `Ctrl` + `O`, `Ctrl` + `Q` (Windows/Linux) and `Ctrl` +
 | `Ctrl` + `,` | Settings |
 | `Ctrl` + `=` / `Ctrl` + `+` | Zoom timeline in |
 | `Ctrl` + `-` | Zoom timeline out |
+| `Shift` + `Z` | Zoom the timeline to fit the whole cut |
 
 ## Fixed keys
 

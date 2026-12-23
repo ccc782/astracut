@@ -156,6 +156,12 @@ pub const ACTIONS: &[Action] = &[
         id: "zoom-out",
         defaults: &["ctrl+-"],
     },
+    // The whole cut across the pane, on the chord Resolve and Premiere
+    // put it on: the fastest way back after a deep zoom.
+    Action {
+        id: "zoom-fit",
+        defaults: &["shift+z"],
+    },
     // The playhead.
     Action {
         id: "play",
@@ -227,6 +233,7 @@ pub fn name(id: &str) -> String {
         "preview-full" => i18n::t("previewPane.fullScreen"),
         "zoom-in" => i18n::t("common.zoomIn"),
         "zoom-out" => i18n::t("common.zoomOut"),
+        "zoom-fit" => i18n::t("tray.zoomToFit"),
         "play" => i18n::t("previewPane.play"),
         "start" => i18n::t("common.goToStart"),
         "end" => i18n::t("common.goToEnd"),
