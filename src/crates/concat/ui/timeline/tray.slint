@@ -237,8 +237,11 @@ export component TimelineTray inherits Rectangle {
     /// and 23), the Add button 26, the stretch 0, the More button 26 while
     /// anything is in it, 4px between every two children and 8px at each
     /// end. A button added to the row adds a column here.
+    /// Slots 10 and 11 are the hand and trim-follow, which the product does
+    /// not ship: they keep their index so nothing else renumbers, and take
+    /// no width, so the row closes up and the buttons after them move left.
     property <[length]> need: [76px, 119px, 149px, 192px, 222px, 252px, 295px,
-        325px, 355px, 414px, 457px, 487px, 530px, 560px, 590px, 620px, 663px,
+        325px, 355px, 414px, 0px, 0px, 530px, 560px, 590px, 620px, 663px,
         693px, 723px, 769px, 812px, 842px, 872px, 885px];
     /// The More menu's height with k buttons on the bar: 12px of padding,
     /// a 26px row for each button off it (the preview axis has two: the
@@ -262,7 +265,12 @@ export component TimelineTray inherits Rectangle {
         + (fits(12) ? 1 : 0) + (fits(13) ? 1 : 0) + (fits(14) ? 1 : 0) + (fits(15) ? 1 : 0)
         + (fits(16) ? 1 : 0) + (fits(17) ? 1 : 0) + (fits(18) ? 1 : 0) + (fits(19) ? 1 : 0)
         + (fits(20) ? 1 : 0) + (fits(21) ? 1 : 0) + (fits(22) ? 1 : 0) + (fits(23) ? 1 : 0);
-    out property <length> more-height: root.more-heights[root.shown];
+    /// Slots 10 and 11 are in no menu either, so their two rows and the rule
+    /// ahead of them come off the height: 61px while both were in it, 35px
+    /// with only the second left, 9px once the rule alone remains.
+    out property <length> more-height: root.more-heights[root.shown]
+        - (root.shown <= 9 ? 61px : root.shown <= 10 ? 35px
+            : root.shown <= 11 ? 9px : 0px);
     /// Where the More button is, for the menus a row of it opens.
     property <length> more-x;
 
@@ -286,8 +294,6 @@ export component TimelineTray inherits Rectangle {
         else if (id == "delete-right") { Editor.shortcut("delete-right"); }
         else if (id == "delete") { root.delete-selected(); }
         else if (id == "verbs") { root.transform-menu-requested(root.more-x); }
-        else if (id == "pan") { root.pan-changed(!root.pan-mode); }
-        else if (id == "trim-follow") { root.trim-follow-changed(!root.trim-follow); }
         else if (id == "snap") { root.snap-changed(!root.snap); }
         else if (id == "playhead-snap") { root.playhead-snap-changed(!root.playhead-snap); }
         else if (id == "magnetic") { root.magnetic-changed(!root.magnetic); }
@@ -446,25 +452,6 @@ export component TimelineTray inherits Rectangle {
                 enabled: root.selected-count > 0;
                 clicked => { root.transform-menu-requested(verbs.x); }
             }
-        }
-
-        if root.shows(10): Divider { }
-
-        if root.shows(10): TrayButton {
-            glyph: Glyph.hand;
-            label: I18n.t1("tray.panTool", Editor.keys-pan);
-            icon-size: 16px;
-            checked: root.pan-mode;
-            clicked => { root.pan-changed(!root.pan-mode); }
-        }
-        // Beside the hand: while an edge is dragged the playhead rides it,
-        // so the monitor shows the frame the cut lands on.
-        if root.shows(11): TrayButton {
-            glyph: Glyph.trim-follow;
-            label: I18n.t("tray.playerFollowsResizePlayhead");
-            icon-size: 16px;
-            checked: root.trim-follow;
-            clicked => { root.trim-follow-changed(!root.trim-follow); }
         }
 
         if root.shows(12): Divider { }
