@@ -157,7 +157,7 @@ pub fn english_only(id: &str) -> bool {
     known(id).is_some_and(|model| model.english_only)
 }
 
-#[cfg(feature = "parakeet")]
+#[cfg(any(feature = "parakeet", feature = "sense-voice"))]
 use crate::words::Recogniser;
 use crate::words::{Layout, Word, captions};
 use crate::{DownloadProgress, JobStage};
@@ -178,9 +178,12 @@ struct KnownModel {
 
 /// The models the settings panel offers, fastest first.
 ///
-/// All from the official `ggerganov/whisper.cpp` conversions. Nothing bigger
-/// than `small`: `medium` is 1.5 GB and minutes-per-minute on CPU, which is
-/// the opposite of what this feature is for.
+/// All from the official `ggerganov/whisper.cpp` conversions. The list ends
+/// at `large-v3-turbo`, the only large model whose decoder is small enough
+/// to be worth offering on a CPU: it hears Chinese far better than `small`
+/// while running in roughly the time `small` takes. The plain `medium` and
+/// `large-v3` are left out - they are several times slower for no gain over
+/// the turbo build.
 const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
         id: "tiny.en",
@@ -228,6 +231,14 @@ const KNOWN_MODELS: &[KnownModel] = &[
         blurb: "Best quality offered, any language.",
         approx_bytes: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        english_only: false,
+    },
+    KnownModel {
+        id: "large-v3-turbo",
+        label: "Large v3 Turbo (Multilingual)",
+        blurb: "The best ear for Chinese and mixed speech; a full-size model.",
+        approx_bytes: 1_624_555_275,
+        sha256: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
         english_only: false,
     },
 ];
@@ -991,6 +1002,7 @@ impl Transcriber {
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
                 .chain(fast_model_status(dirs))
+                .chain(sense_model_status(dirs))
                 .collect(),
         })
     }
@@ -1011,6 +1023,10 @@ impl Transcriber {
         #[cfg(feature = "parakeet")]
         if id == crate::parakeet::ID {
             return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
+        }
+        #[cfg(feature = "sense-voice")]
+        if id == crate::sense_voice::ID {
+            return crate::sense_voice::download(dirs, job.cancel_flag(), &mut progress);
         }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
@@ -1050,6 +1066,10 @@ impl Transcriber {
         if id == crate::parakeet::ID {
             return Some(crate::parakeet::sources());
         }
+        #[cfg(feature = "sense-voice")]
+        if id == crate::sense_voice::ID {
+            return Some(crate::sense_voice::sources());
+        }
         known(id)?;
         let file = model_archive(id);
         let sources = concat_host::models::sources(&file, &model_upstream(id));
@@ -1069,6 +1089,13 @@ impl Transcriber {
                 return Err("a transcription is running - wait for it or cancel it first".into());
             }
             return crate::parakeet::delete(dirs);
+        }
+        #[cfg(feature = "sense-voice")]
+        if id == crate::sense_voice::ID {
+            if self.gate.is_busy() {
+                return Err("a transcription is running - wait for it or cancel it first".into());
+            }
+            return crate::sense_voice::delete(dirs);
         }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
@@ -1118,10 +1145,18 @@ impl Transcriber {
         // The fast model chosen hears its own languages and hands the rest
         // to whisper; see `fast_hears`.
         let fast_chosen = is_fast(&request.model_id);
+        let sense_chosen = is_sense(&request.model_id);
         if fast_chosen {
             if !fast_installed(dirs) {
                 return Err(
                     "the fast captions model is not downloaded - see Settings > Transcriber".into(),
+                );
+            }
+        } else if sense_chosen {
+            if !sense_installed(dirs) {
+                return Err(
+                    "the Chinese captions model is not downloaded - see Settings > Transcriber"
+                        .into(),
                 );
             }
         } else if !model_file(dirs, &request.model_id)?.is_file() {
@@ -1193,13 +1228,13 @@ impl Transcriber {
         // video is as often the intro music as anyone talking. With the
         // fast model chosen, the smallest multilingual whisper model on
         // disk listens for it; with none, the fast model hears it itself.
-        let mut language: Option<&'static str> = if !fast_chosen && english_only(&request.model_id)
-        {
+        let mut language: Option<&'static str> =
+            if !fast_chosen && !sense_chosen && english_only(&request.model_id) {
             Some("en")
         } else {
             asked
         };
-        if language.is_none() && recipe.detect_over_speech {
+        if language.is_none() && recipe.detect_over_speech && !sense_chosen {
             let listener = if fast_chosen {
                 smallest_multilingual(dirs)
             } else {
@@ -1220,6 +1255,11 @@ impl Transcriber {
                     "en"
                 });
             }
+        }
+
+        if sense_chosen {
+            drop(loaded);
+            return run_sense(dirs, &reel, &speech, language, &cancel, &mut progress);
         }
 
         if fast_hears(dirs, fast_chosen, language) {
@@ -1561,6 +1601,109 @@ fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
         let _ = dirs;
         None
     }
+}
+
+/// Whether model `id` is the Chinese-first model.
+fn is_sense(id: &str) -> bool {
+    #[cfg(feature = "sense-voice")]
+    {
+        id == crate::sense_voice::ID
+    }
+    #[cfg(not(feature = "sense-voice"))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// Whether the Chinese-first model is on disk.
+fn sense_installed(dirs: &AppDirs) -> bool {
+    #[cfg(feature = "sense-voice")]
+    {
+        crate::sense_voice::installed(dirs)
+    }
+    #[cfg(not(feature = "sense-voice"))]
+    {
+        let _ = dirs;
+        false
+    }
+}
+
+/// The Chinese-first model's row in Settings, where the build has it.
+fn sense_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
+    #[cfg(feature = "sense-voice")]
+    {
+        Some(ModelStatus {
+            id: crate::sense_voice::ID.to_owned(),
+            label: "Chinese first, five languages".to_owned(),
+            blurb: "Captions for Chinese, Cantonese, English, Japanese and Korean, with punctuation: SenseVoice Small. Much better on Mandarin than whisper small."
+                .to_owned(),
+            english_only: false,
+            size_bytes: crate::sense_voice::BYTES,
+            downloaded: crate::sense_voice::installed(dirs),
+        })
+    }
+    #[cfg(not(feature = "sense-voice"))]
+    {
+        let _ = dirs;
+        None
+    }
+}
+
+/// The Chinese-first model over `reel`, laid into captions the way the fast
+/// model's words are: timed in the sound, settled on the speech the detector
+/// found, and cut into screens by [`captions`].
+#[cfg(feature = "sense-voice")]
+fn run_sense(
+    dirs: &AppDirs,
+    reel: &SpeechReel<'_>,
+    speech: &[(f64, f64)],
+    language: Option<&str>,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    let mut model =
+        crate::sense_voice::SenseVoice::open(dirs, &mut || progress(JobStage::Loading))?;
+    let total = reel.seconds().max(1e-6);
+    let share = |seconds: f64| (seconds / total).clamp(0.0, 1.0) as f32;
+    progress(JobStage::Working {
+        done: 0.0,
+        next: share(crate::sense_voice::WINDOW),
+    });
+    let started = std::time::Instant::now();
+    let words = model.recognise(&reel.samples, language, cancel, &mut |heard| {
+        progress(JobStage::Working {
+            done: share(heard),
+            next: share(heard + crate::sense_voice::WINDOW),
+        })
+    })?;
+    log::info!(
+        "transcribe: the Chinese model heard {} line(s) in {total:.1} s of speech in {:.1} s",
+        words.len(),
+        started.elapsed().as_secs_f64()
+    );
+    let mut words: Vec<Word> = words
+        .into_iter()
+        .map(|word| {
+            let start = reel.to_source(word.start);
+            let end = reel.to_source(word.end).max(start);
+            Word { start, end, ..word }
+        })
+        .collect();
+    crate::words::settle(&mut words, speech);
+    Ok(captions(&words, Layout::default()))
+}
+
+#[cfg(not(feature = "sense-voice"))]
+fn run_sense(
+    _dirs: &AppDirs,
+    _reel: &SpeechReel<'_>,
+    _speech: &[(f64, f64)],
+    _language: Option<&str>,
+    _cancel: &AtomicBool,
+    _progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    Err("this build has no Chinese captions model".into())
 }
 
 /// The fast model over `reel`: its words timed in the sound, those heard
@@ -2099,10 +2242,29 @@ mod tests {
             assert_eq!(file, format!("ggml-{}.bin", model.id));
             assert!(model_upstream(model.id).ends_with(&file));
             let sources = concat_host::models::sources(&file, &model_upstream(model.id));
-            let (mirror, upstream) = (&sources[0], &sources[1]);
-            assert!(mirror.contains(concat_host::models::RELEASE));
-            assert!(mirror.ends_with(&file));
-            assert_eq!(*upstream, model_upstream(model.id));
+            // Concat's own release is still offered, and the upstream the
+            // table names is still tried - but hf-mirror now comes first,
+            // because huggingface.co cannot be reached from mainland China.
+            assert!(
+                sources
+                    .iter()
+                    .any(|url| url.contains(concat_host::models::RELEASE)),
+                "{sources:?}"
+            );
+            assert!(
+                sources.iter().any(|url| url == &model_upstream(model.id)),
+                "{sources:?}"
+            );
+            let mirrored = sources
+                .iter()
+                .position(|url| url.starts_with("https://hf-mirror.com/"));
+            let host = sources
+                .iter()
+                .position(|url| url.starts_with("https://huggingface.co/"));
+            if let (Some(mirrored), Some(host)) = (mirrored, host) {
+                assert!(mirrored < host, "the mirror is tried first: {sources:?}");
+            }
+            assert!(sources.iter().any(|url| url.ends_with(&file)));
             assert!(model.approx_bytes > 0);
         }
     }
@@ -2115,7 +2277,9 @@ mod tests {
         let status = Transcriber::status(&AppDirs::under(&scratch)).expect("status");
         assert_eq!(
             status.models.len(),
-            KNOWN_MODELS.len() + usize::from(cfg!(feature = "parakeet"))
+            KNOWN_MODELS.len()
+                + usize::from(cfg!(feature = "parakeet"))
+                + usize::from(cfg!(feature = "sense-voice"))
         );
         assert!(status.models.iter().all(|model| !model.downloaded));
         let _ = std::fs::remove_dir_all(&scratch);

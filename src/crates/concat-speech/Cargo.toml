@@ -72,6 +72,9 @@ ort = { workspace = true, optional = true, features = ["directml"] }
 kokoro = ["dep:concat-infer", "dep:concat-vision"]
 # Fast captions in English and 24 European languages; see parakeet.rs.
 parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
+# Chinese-first captions in five languages: SenseVoice Small on ONNX
+# Runtime; see sense_voice.rs.
+sense-voice = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
 # Voice isolation: DeepFilterNet 3, carried in the app, run on ONNX Runtime's
 # CPU provider on every platform. See isolate.rs.

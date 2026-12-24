@@ -448,6 +448,8 @@ pub fn transcriber(id: &str) -> Option<&'static str> {
         "base" => "基础（多语言）",
         "small.en" => "小型（英语）",
         "small" => "小型（多语言）",
+        "large-v3-turbo" => "大型 v3 涡轮（多语言）",
+        "sense-voice-small" => "中文优先（五种语言）",
         _ => return None,
     })
 }
@@ -460,7 +462,9 @@ pub fn transcriber_note(id: &str) -> Option<&'static str> {
         "base.en" => "最均衡：稳定的字幕，约为实时的十倍。",
         "base" => "稳定的字幕，任何语言。",
         "small.en" => "用词明显更好，但慢几倍。",
-        "small" => "本机可选的最高质量，任何语言。",
+        "small" => "多语言里较稳的一档，速度尚可。",
+        "large-v3-turbo" => "中文和中外混说听得最准的一档；体积大，约 1.6 GB。",
+        "sense-voice-small" => "中文、粤语、英语、日语、韩语，自带标点；中文听写明显强过 whisper 小型。约 240 MB。",
         _ => return None,
     })
 }

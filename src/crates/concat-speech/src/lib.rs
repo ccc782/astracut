@@ -30,6 +30,8 @@ pub mod isolate;
 pub mod kokoro;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
+#[cfg(feature = "sense-voice")]
+pub mod sense_voice;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]
