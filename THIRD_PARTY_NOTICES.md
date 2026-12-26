@@ -80,6 +80,20 @@ unmodified. The model is downloaded on demand and never bundled. Concat's
 own code computes its input features and decodes its output; no sherpa-onnx
 code is part of the app.
 
+## SenseVoice Small
+
+The Chinese-first captions model is FunAudioLLM's SenseVoice Small
+(https://huggingface.co/FunAudioLLM/SenseVoiceSmall, Copyright (c) 2024
+Alibaba Group), licensed under the MIT licence. Concat downloads the int8
+ONNX export of it that the k2-fsa project publishes
+(https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17,
+MIT), pinned to the commit the file digests were taken at: the graph and its
+`tokens.txt`, unmodified. The model is downloaded on demand, never installed
+by the installer; a portable build may carry a copy it fetched. Concat's own
+code computes the Kaldi fbank and LFR features, normalises them from the
+means the graph carries in its metadata, and runs greedy CTC over its
+output; no sherpa-onnx or FunASR code is part of the app.
+
 ## Slint (GPL-3.0-only, or Royalty-free for commercial builds)
 
 The `concat` crate (`src/crates/concat`) builds against
